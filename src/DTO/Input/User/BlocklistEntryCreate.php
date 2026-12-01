@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\DTO\Input\User;
 
+use App\Enum\User\BlocklistEntryKind;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use Symfony\Component\Validator\Exception\UnexpectedTypeException;
@@ -19,7 +20,32 @@ final readonly class BlocklistEntryCreate
         #[Assert\Length(max: 255)]
         #[Assert\Callback([self::class, 'validatePattern'])]
         public ?string $pattern = null,
+        // Left out, the pattern decides: only a sender pattern has an "@".
+        public ?BlocklistEntryKind $kind = null,
     ) {}
+
+    #[Assert\Callback]
+    public function validateKind(ExecutionContextInterface $context): void
+    {
+        if (null === $this->kind || null === $this->pattern) {
+            return;
+        }
+
+        $hasAt = str_contains($this->pattern, '@');
+        if (BlocklistEntryKind::SENDER === $this->kind && !$hasAt) {
+            $context->buildViolation('A sender pattern needs an "@", for example *@reporter.example. To block reports about a domain, add a domain entry.')
+                ->atPath('pattern')
+                ->addViolation()
+            ;
+        }
+
+        if (BlocklistEntryKind::DOMAIN === $this->kind && $hasAt) {
+            $context->buildViolation('A domain pattern has no "@", for example example.com. To block a sender, add a sender entry.')
+                ->atPath('pattern')
+                ->addViolation()
+            ;
+        }
+    }
 
     public static function validatePattern(mixed $value, ExecutionContextInterface $context, mixed $payload): void
     {
@@ -53,6 +79,13 @@ final readonly class BlocklistEntryCreate
                 ->atPath('pattern')
                 ->addViolation()
             ;
+
+            return;
+        }
+
+        // Without an "@" the pattern names the domain a report is about.
+        if (!str_contains($pattern, '@')) {
+            self::validateDomainPattern($pattern, $context);
 
             return;
         }
@@ -103,6 +136,25 @@ final readonly class BlocklistEntryCreate
 
         if (1 !== preg_match('/^[\x21-\x7E]+$/', $pattern)) {
             $context->buildViolation('Pattern must contain only ASCII printable characters.')
+                ->atPath('pattern')
+                ->addViolation()
+            ;
+        }
+    }
+
+    private static function validateDomainPattern(string $pattern, ExecutionContextInterface $context): void
+    {
+        if (1 !== preg_match(self::DOMAIN_PART_REGEX, $pattern)) {
+            $context->buildViolation('Pattern domain is invalid.')
+                ->atPath('pattern')
+                ->addViolation()
+            ;
+
+            return;
+        }
+
+        if (1 === preg_match(self::UNIVERSAL_DOMAIN_PATTERN_REGEX, $pattern)) {
+            $context->buildViolation('Pattern must not match all domains.')
                 ->atPath('pattern')
                 ->addViolation()
             ;

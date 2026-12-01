@@ -18,6 +18,18 @@ final class DomainApi
     public ?ProtectionLevel $protectionLevel;
     public ?\DateTimeInterface $createdAt;
 
+    /**
+     * The first of the checks in a row that found no trace of the domain in
+     * DNS; null while the last check found it.
+     */
+    public ?\DateTimeInterface $missingSince;
+
+    /**
+     * When the domain was marked inactive, after three days missing from DNS;
+     * null while it is active.
+     */
+    public ?\DateTimeInterface $inactiveSince;
+
     public function __construct(Uuid $id)
     {
         $this->id = $id;

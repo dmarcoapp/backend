@@ -65,6 +65,63 @@ final class BlocklistEndpointsTest extends ApiIntegrationTestCase
         self::assertNull($this->entityManager->getRepository(BlocklistEntry::class)->find($createPayload['id']));
     }
 
+    public function testSenderAndDomainEntriesAreListedApart(): void
+    {
+        $this->createAccount('kinds@example.com', 'Str0ngPassw0rd!@#');
+        $token = $this->login('kinds@example.com', 'Str0ngPassw0rd!@#');
+        $this->entityManager->createQuery('DELETE FROM '.BlocklistEntry::class)->execute();
+
+        $sender = $this->requestJson(
+            method: 'POST',
+            uri: '/v1/blocklist',
+            payload: ['pattern' => '*@reporter.example', 'kind' => 'sender'],
+            headers: $this->authorizeHeaders($token),
+        );
+        self::assertSame(201, $sender->getStatusCode(), (string) $sender->getContent());
+        self::assertSame('sender', json_decode((string) $sender->getContent(), true)['kind']);
+
+        // Without a kind the pattern decides.
+        $domain = $this->requestJson(
+            method: 'POST',
+            uri: '/v1/blocklist',
+            payload: ['pattern' => 'gone.example'],
+            headers: $this->authorizeHeaders($token),
+        );
+        self::assertSame(201, $domain->getStatusCode(), (string) $domain->getContent());
+        self::assertSame('domain', json_decode((string) $domain->getContent(), true)['kind']);
+
+        foreach (['sender' => '*@reporter.example', 'domain' => 'gone.example'] as $kind => $pattern) {
+            $list = $this->requestJson(
+                method: 'GET',
+                uri: '/v1/blocklist?filter[eq:kind]='.$kind,
+                headers: $this->authorizeHeaders($token),
+            );
+            $items = json_decode((string) $list->getContent(), true)['items'];
+            self::assertSame([$pattern], array_column($items, 'pattern'));
+        }
+
+        $this->entityManager->createQuery('DELETE FROM '.BlocklistEntry::class)->execute();
+    }
+
+    public function testAPatternThatDoesNotFitItsKindIsRefused(): void
+    {
+        $this->createAccount('mismatch@example.com', 'Str0ngPassw0rd!@#');
+        $token = $this->login('mismatch@example.com', 'Str0ngPassw0rd!@#');
+
+        foreach ([['example.com', 'sender', 'needs an "@"'], ['*@example.com', 'domain', 'has no "@"']] as [$pattern, $kind, $message]) {
+            $response = $this->requestJson(
+                method: 'POST',
+                uri: '/v1/blocklist',
+                payload: ['pattern' => $pattern, 'kind' => $kind],
+                headers: $this->authorizeHeaders($token),
+            );
+
+            self::assertSame(422, $response->getStatusCode(), (string) $response->getContent());
+            $details = json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR)['error']['details'];
+            self::assertStringContainsString($message, $details[0]['message']);
+        }
+    }
+
     public function testBlocklistKeepsAnsweringOnItsOldPath(): void
     {
         $this->createAccount('legacy-path@example.com', 'Str0ngPassw0rd!@#');

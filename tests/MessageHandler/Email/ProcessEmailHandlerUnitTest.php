@@ -12,7 +12,9 @@ use App\MessageHandler\Email\ProcessEmailHandler;
 use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\Email\EmailRepository;
+use App\Repository\User\BlocklistEntryRepository;
 use App\Service\DMARC\ReportXMLProcessor;
+use App\Service\User\BlocklistMatcher;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -112,6 +114,7 @@ final class ProcessEmailHandlerUnitTest extends TestCase
             $entityManager,
             $messageBus,
             $this->createStub(LoggerInterface::class),
+            new BlocklistMatcher($this->createStub(BlocklistEntryRepository::class)),
         );
 
         try {
@@ -138,6 +141,7 @@ final class ProcessEmailHandlerUnitTest extends TestCase
             $entityManager,
             $this->createStub(MessageBusInterface::class),
             $this->createStub(LoggerInterface::class),
+            new BlocklistMatcher($this->createStub(BlocklistEntryRepository::class)),
         );
     }
 

@@ -63,6 +63,9 @@ final class BlocklistEntryCreateTest extends TestCase
             [$maxLocal.'@example.com'],
             ['user@'.$maxDomainLabel.'.com'],
             ['user@'.$maxDomain],
+            ['example.com'],
+            ['*.example.com'],
+            ['mail.*.example.org'],
         ];
     }
 
@@ -120,7 +123,11 @@ final class BlocklistEntryCreateTest extends TestCase
             ['*@*.**.*'],
             ['john@localhost'],
             ['john@@example.com'],
-            ['johnexample.com'],
+            ['johnexample'],
+            ['*'],
+            ['*.*'],
+            ['example..com'],
+            ['-example.com'],
             ['@example.com'],
             ['john@'],
             ['john doe@example.com'],

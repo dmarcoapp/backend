@@ -18,6 +18,12 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\UniqueConstraint(name: 'UNIQ_DOMAIN', fields: ['domain'])]
 class Domain implements EntityInterface, FilterableInterface, SortableInterface
 {
+    // A domain missing from DNS this many checks in a row, over at least
+    // INACTIVE_AFTER_DAYS - 1 days, counts as gone: the daily check has then
+    // missed it on three different days.
+    public const int INACTIVE_AFTER_CHECKS = 3;
+    public const int INACTIVE_AFTER_DAYS = 3;
+
     #[ORM\Id]
     #[ORM\Column(type: UuidType::NAME, unique: true)]
     #[ORM\GeneratedValue(strategy: 'CUSTOM')]
@@ -47,6 +53,26 @@ class Domain implements EntityInterface, FilterableInterface, SortableInterface
      */
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $lastReportAt = null;
+
+    /**
+     * The first check of the current run of checks that found the domain
+     * missing from DNS. Null while the last check found it.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $missingSince = null;
+
+    /**
+     * How many checks in a row found the domain missing from DNS.
+     */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $missingCheckCount = 0;
+
+    /**
+     * When the domain was found missing from DNS for the third day in a row.
+     * Null while the domain is active.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $inactiveSince = null;
 
     // TODO: $dmarcRecordTTL
 
@@ -159,6 +185,60 @@ class Domain implements EntityInterface, FilterableInterface, SortableInterface
     {
         if (null === $this->lastReportAt || $receivedAt > $this->lastReportAt) {
             $this->lastReportAt = $receivedAt;
+        }
+
+        return $this;
+    }
+
+    public function getMissingSince(): ?\DateTimeImmutable
+    {
+        return $this->missingSince;
+    }
+
+    public function getMissingCheckCount(): int
+    {
+        return $this->missingCheckCount;
+    }
+
+    public function getInactiveSince(): ?\DateTimeImmutable
+    {
+        return $this->inactiveSince;
+    }
+
+    public function isInactive(): bool
+    {
+        return null !== $this->inactiveSince;
+    }
+
+    /**
+     * A check found the domain in DNS, so any run of misses is over.
+     */
+    public function recordFoundInDns(): static
+    {
+        $this->missingSince = null;
+        $this->missingCheckCount = 0;
+        $this->inactiveSince = null;
+
+        return $this;
+    }
+
+    /**
+     * A check found no trace of the domain in DNS. The third miss in a row
+     * marks it inactive, provided the misses span three days, so checks run
+     * by hand on the same day cannot do it sooner.
+     */
+    public function recordMissingFromDns(\DateTimeImmutable $checkedAt): static
+    {
+        $this->missingSince ??= $checkedAt;
+        ++$this->missingCheckCount;
+
+        if (null !== $this->inactiveSince || $this->missingCheckCount < self::INACTIVE_AFTER_CHECKS) {
+            return $this;
+        }
+
+        $span = $checkedAt->getTimestamp() - $this->missingSince->getTimestamp();
+        if ($span >= (self::INACTIVE_AFTER_DAYS - 1) * 86400) {
+            $this->inactiveSince = $checkedAt;
         }
 
         return $this;

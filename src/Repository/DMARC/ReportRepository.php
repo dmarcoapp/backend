@@ -7,6 +7,7 @@ namespace App\Repository\DMARC;
 use App\DTO\Input\Common\Pagination;
 use App\Entity\DMARC\Report;
 use App\Entity\DMARC\ReportRecord;
+use App\Entity\Email\Email;
 use App\Enum\DMARC\DispositionType;
 use App\Enum\DMARC\DKIMAlign;
 use App\Enum\DMARC\SPFAlign;
@@ -62,6 +63,50 @@ class ReportRepository extends ServiceEntityRepository
         ;
 
         return $queryBuilder->getQuery()->execute();
+    }
+
+    /**
+     * Deletes every report about the domain, with its records and the email
+     * it came in. Runs as bulk queries, so a domain with years of reports
+     * is not loaded into memory.
+     *
+     * @return int the number of reports deleted
+     */
+    public function deleteReportsForDomain(string $domain): int
+    {
+        $entityManager = $this->getEntityManager();
+
+        $reportCount = (int) $this->createQueryBuilder('r')
+            ->select('COUNT(r.id)')
+            ->andWhere('r.domain = :domain')
+            ->setParameter('domain', $domain)
+            ->getQuery()
+            ->getSingleScalarResult()
+        ;
+
+        $entityManager->createQuery(sprintf(
+            'DELETE FROM %s rr WHERE rr.report IN (SELECT r.id FROM %s r WHERE r.domain = :domain)',
+            ReportRecord::class,
+            Report::class,
+        ))->setParameter('domain', $domain)->execute();
+
+        $entityManager->createQuery(sprintf(
+            'DELETE FROM %s e WHERE e.id IN (SELECT IDENTITY(r.email) FROM %s r WHERE r.domain = :domain)',
+            Email::class,
+            Report::class,
+        ))->setParameter('domain', $domain)->execute();
+
+        // Reports whose email is already gone, and every report where the
+        // database does not cascade the email's deletion to it.
+        $this->createQueryBuilder('r')
+            ->delete()
+            ->andWhere('r.domain = :domain')
+            ->setParameter('domain', $domain)
+            ->getQuery()
+            ->execute()
+        ;
+
+        return $reportCount;
     }
 
     /**

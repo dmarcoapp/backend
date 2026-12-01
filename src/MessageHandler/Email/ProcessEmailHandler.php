@@ -15,6 +15,7 @@ use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\Email\EmailRepository;
 use App\Service\DMARC\ReportXMLProcessor;
+use App\Service\User\BlocklistMatcher;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -38,6 +39,7 @@ final readonly class ProcessEmailHandler
         private EntityManagerInterface $entityManager,
         private MessageBusInterface $messageBus,
         private LoggerInterface $logger,
+        private BlocklistMatcher $blocklistMatcher,
     ) {}
 
     /**
@@ -109,6 +111,17 @@ final readonly class ProcessEmailHandler
         $beginDate = \DateTimeImmutable::createFromFormat('U', (string) $metadata->getDateRange()->getBegin());
         if (false === $beginDate) {
             throw new UnrecoverableMessageHandlingException('Report begin date is invalid.');
+        }
+
+        // A domain on the blocklist stays out of DMARCo, with its reports.
+        if ($this->blocklistMatcher->isDomainBlocked($reportDomain)) {
+            $this->logger->info('Report dropped: its domain is on the blocklist.', [
+                'emailId' => $emailId->toRfc4122(),
+            ]);
+            $this->entityManager->remove($email);
+            $this->entityManager->flush();
+
+            return;
         }
 
         // One report at a time for each domain, so that two copies of the same

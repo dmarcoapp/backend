@@ -95,4 +95,75 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
 
         self::assertTrue(true);
     }
+
+    public function testADomainMissingFromDnsIsCountedAndFoundAgainResets(): void
+    {
+        $domain = new Domain('gone.example');
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        TestDnsRecordStore::setRecords([]);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertSame(1, $domain->getMissingCheckCount());
+        self::assertNotNull($domain->getMissingSince());
+        self::assertFalse($domain->isInactive());
+
+        TestDnsRecordStore::setRecords([['host' => 'gone.example', 'type' => 'NS', 'target' => 'ns1.example']]);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertSame(0, $domain->getMissingCheckCount());
+        self::assertNull($domain->getMissingSince());
+    }
+
+    public function testAFailedLookupIsNotCountedAsMissing(): void
+    {
+        $domain = new Domain('flaky.example');
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        TestDnsRecordStore::setRecords([]);
+        TestDnsRecordStore::setRecordsFor('flaky.example', false);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertNotNull($domain->getLastChecked());
+        self::assertSame(0, $domain->getMissingCheckCount());
+        self::assertNull($domain->getMissingSince());
+    }
+
+    public function testTheThirdDailyMissMarksTheDomainInactive(): void
+    {
+        $domain = new Domain('expired.example');
+        // Two earlier daily checks found it missing.
+        $domain->recordMissingFromDns(new \DateTimeImmutable('-2 days'));
+        $domain->recordMissingFromDns(new \DateTimeImmutable('-1 day'));
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        TestDnsRecordStore::setRecords([]);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertSame(3, $domain->getMissingCheckCount());
+        self::assertTrue($domain->isInactive());
+
+        // Back in DNS, it is active again.
+        TestDnsRecordStore::setRecords([['host' => 'expired.example', 'type' => 'A', 'ip' => '192.0.2.1']]);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertFalse($domain->isInactive());
+    }
+
+    private function handler(): ProcessDomainHandler
+    {
+        return new ProcessDomainHandler(
+            self::getContainer()->get(DomainRepository::class),
+            $this->entityManager,
+            self::getContainer()->get(IntakeAddresses::class),
+        );
+    }
 }

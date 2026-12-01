@@ -21,7 +21,7 @@ final class BlocklistMatcherTest extends TestCase
         $entries = [
             new BlocklistEntry('valami@example.com'),
             new BlocklistEntry('*@example.com'),
-            new BlocklistEntry('*.example.com'),
+            new BlocklistEntry('*@*.example.com'),
             new BlocklistEntry('*@valalmi.*'),
         ];
 
@@ -51,6 +51,29 @@ final class BlocklistMatcherTest extends TestCase
 
         self::assertFalse($matcher->isBlocked('   '));
         self::assertTrue($matcher->isBlocked('user@example.com'));
+    }
+
+    public function testDomainEntriesMatchReportDomainsAndSenderEntriesMatchSenders(): void
+    {
+        $entries = [
+            new BlocklistEntry('gone.example'),
+            new BlocklistEntry('*.parked.example'),
+            new BlocklistEntry('*@sender.example'),
+        ];
+
+        $repository = $this->createStub(BlocklistEntryRepository::class);
+        $repository->method('getBlocklistEntries')->willReturn($entries);
+
+        $matcher = new BlocklistMatcher($repository);
+
+        self::assertTrue($matcher->isDomainBlocked('GONE.example'));
+        self::assertTrue($matcher->isDomainBlocked('mail.parked.example'));
+        self::assertFalse($matcher->isDomainBlocked('sub.gone.example'));
+        self::assertFalse($matcher->isDomainBlocked('sender.example'));
+
+        // A domain entry never blocks a sender, nor a sender entry a domain.
+        self::assertFalse($matcher->isBlocked('dmarc@mail.parked.example'));
+        self::assertTrue($matcher->isBlocked('dmarc@sender.example'));
     }
 
     public function testNormalizeValueTrimsAndLowercases(): void

@@ -36,6 +36,7 @@ final readonly class BlocklistEntryEntityToApiMapper implements MapperInterface
         assert($dto instanceof BlocklistEntryApi);
 
         $dto->pattern = $entity->getPattern();
+        $dto->kind = $entity->getKind();
         $dto->createdAt = $entity->getCreatedAt();
 
         return $dto;

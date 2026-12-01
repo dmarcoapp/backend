@@ -42,6 +42,8 @@ final readonly class DomainEntityToApiMapper implements MapperInterface
         $dto->isConfiguredCorrectly = $entity->isConfiguredCorrectly();
         $dto->protectionLevel = $entity->getProtectionLevel();
         $dto->createdAt = $entity->getCreatedAt();
+        $dto->missingSince = $entity->getMissingSince();
+        $dto->inactiveSince = $entity->getInactiveSince();
 
         return $dto;
     }

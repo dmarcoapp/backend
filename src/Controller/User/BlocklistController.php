@@ -35,6 +35,7 @@ final class BlocklistController extends AbstractController
     ) {}
 
     #[OA\Get(
+        description: 'Sender entries match the address a report email comes from, domain entries the domain a report is about. Filter with filter[eq:kind]=sender or filter[eq:kind]=domain.',
         summary: 'Gets the blocklist, paginated.',
         security: [['Bearer' => []]],
     )]
@@ -96,7 +97,7 @@ final class BlocklistController extends AbstractController
             throw new ConflictHttpException('Blocklist entry already exists.');
         }
 
-        $entry = new BlocklistEntry($pattern);
+        $entry = new BlocklistEntry($pattern, $input->kind);
         $this->repository->save($entry);
 
         return new JsonResponse(

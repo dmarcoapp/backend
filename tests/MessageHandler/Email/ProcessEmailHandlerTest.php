@@ -7,6 +7,7 @@ namespace App\Tests\MessageHandler\Email;
 use App\Entity\DMARC\Domain;
 use App\Entity\DMARC\Report;
 use App\Entity\Email\Email;
+use App\Entity\User\BlocklistEntry;
 use App\Message\DMARC\ProcessReport;
 use App\Message\Email\ProcessEmail;
 use App\MessageHandler\Email\ProcessEmailHandler;
@@ -14,6 +15,7 @@ use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\Email\EmailRepository;
 use App\Service\DMARC\ReportXMLProcessor;
+use App\Service\User\BlocklistMatcher;
 use App\Tests\Api\ApiIntegrationTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Log\LoggerInterface;
@@ -88,6 +90,29 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
         $domain = $domainRepository->findOneBy(['domain' => 'example.com']);
         self::assertInstanceOf(Domain::class, $domain);
         self::assertEquals(new \DateTimeImmutable('2024-01-01 10:00:00'), $domain->getLastReportAt());
+    }
+
+    public function testInvokeDropsAReportAboutABlocklistedDomain(): void
+    {
+        $emailRepository = self::getContainer()->get(EmailRepository::class);
+        $this->entityManager->persist(new BlocklistEntry('example.com'));
+        $this->entityManager->flush();
+
+        $messageBus = $this->createMock(MessageBusInterface::class);
+        $messageBus->expects(self::never())->method('dispatch');
+        $handler = $this->createHandler($emailRepository, $messageBus, $this->createStub(LoggerInterface::class));
+
+        $email = $this->createEmail('report.xml', $this->validXml());
+        $emailRepository->save($email);
+        $emailId = $email->getId();
+        $handler(new ProcessEmail($emailId->toRfc4122()));
+
+        $this->entityManager->clear();
+        self::assertNull($emailRepository->find($emailId));
+        self::assertNull(self::getContainer()->get(DomainRepository::class)->findOneBy(['domain' => 'example.com']));
+        self::assertSame(0, self::getContainer()->get(ReportRepository::class)->count([]));
+
+        $this->entityManager->createQuery('DELETE FROM '.BlocklistEntry::class)->execute();
     }
 
     public function testInvokeMovesTheLastReportTimeOfADomainForwardOnly(): void
@@ -254,6 +279,7 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
             $emailRepository,
             $messageBus,
             $logger,
+            self::getContainer()->get(BlocklistMatcher::class),
         );
 
         $handler(new ProcessEmail($email->getId()->toRfc4122()));
@@ -272,6 +298,7 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
             $this->entityManager,
             $messageBus,
             $logger,
+            self::getContainer()->get(BlocklistMatcher::class),
         );
     }
 

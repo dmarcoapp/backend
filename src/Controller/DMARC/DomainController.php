@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\DMARC;
 
 use App\DTO\Input\Common\Pagination;
+use App\DTO\Input\DMARC\DomainDelete;
 use App\DTO\Output\Common\PaginationApi;
 use App\DTO\Output\Common\PaginationMetaApi;
 use App\DTO\Output\DMARC\DomainApi;
@@ -12,12 +13,14 @@ use App\Entity\DMARC\Domain;
 use App\Message\DMARC\ProcessDomain;
 use App\MessageHandler\DMARC\ProcessDomainHandler;
 use App\Repository\DMARC\DomainRepository;
+use App\Service\DMARC\DomainRemover;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -34,6 +37,7 @@ final class DomainController extends AbstractController
         private readonly MicroMapperInterface $microMapper,
         private readonly DomainRepository $repository,
         private readonly ProcessDomainHandler $processDomain,
+        private readonly DomainRemover $domainRemover,
     ) {}
 
     #[OA\Get(
@@ -125,5 +129,40 @@ final class DomainController extends AbstractController
         return new JsonResponse(
             $this->microMapper->map($domain, DomainApi::class)
         );
+    }
+
+    #[OA\Delete(
+        description: 'Deletes the domain and every report about it. With "blocklist": true the domain also goes on the blocklist, so its later reports are dropped instead of bringing it back.',
+        summary: 'Deletes a domain with its reports.',
+        security: [['Bearer' => []]],
+    )]
+    #[OA\RequestBody(
+        required: false,
+        content: new Model(type: DomainDelete::class),
+    )]
+    #[OA\Response(
+        response: 200,
+        description: 'The domain is deleted.',
+        content: new OA\JsonContent(
+            properties: [
+                new OA\Property(property: 'deletedReportCount', type: 'integer'),
+                new OA\Property(property: 'blocklisted', type: 'boolean'),
+            ],
+            type: 'object',
+        ),
+    )]
+    #[OA\Tag(name: 'DMARC')]
+    #[Route('/v1/dmarc/domains/{domain}', name: 'app_domains_delete', methods: [Request::METHOD_DELETE])]
+    public function delete(
+        Domain $domain,
+        #[MapRequestPayload]
+        ?DomainDelete $input = null,
+    ): JsonResponse {
+        $blocklist = $input?->blocklist ?? false;
+
+        return new JsonResponse([
+            'blocklisted' => $blocklist,
+            'deletedReportCount' => $this->domainRemover->remove($domain, $blocklist),
+        ]);
     }
 }

@@ -15,6 +15,10 @@ use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 #[AsMessageHandler]
 final readonly class ProcessDomainHandler
 {
+    // A domain that still has a zone answers at least one of these at its own
+    // name. An expired or deleted domain answers none of them.
+    private const array PRESENCE_RECORD_TYPES = [DNS_SOA, DNS_NS, DNS_A, DNS_AAAA, DNS_MX, DNS_TXT];
+
     public function __construct(
         private DomainRepository $domainRepository,
         private EntityManagerInterface $entityManager,
@@ -28,7 +32,15 @@ final readonly class ProcessDomainHandler
             return;
         }
 
-        $domain->setLastChecked(new \DateTimeImmutable());
+        $checkedAt = new \DateTimeImmutable();
+        $domain->setLastChecked($checkedAt);
+
+        $presence = $this->isInDns($domain->getDomain());
+        if (true === $presence) {
+            $domain->recordFoundInDns();
+        } elseif (false === $presence) {
+            $domain->recordMissingFromDns($checkedAt);
+        }
 
         $intakeAddresses = array_map(static fn (IntakeAddress $address): string => $address->address, $this->intakeAddresses->all());
 
@@ -57,5 +69,27 @@ final readonly class ProcessDomainHandler
         } finally {
             $this->entityManager->flush();
         }
+    }
+
+    /**
+     * True when DNS has any record at the domain's own name, false when it has
+     * none, and null when a lookup failed, so a resolver outage never counts
+     * as the domain being gone.
+     */
+    private function isInDns(string $name): ?bool
+    {
+        foreach (self::PRESENCE_RECORD_TYPES as $type) {
+            // dns_get_record() answers an empty array for a name or type that
+            // does not exist, and false with a warning when the lookup failed.
+            $records = @dns_get_record($name, $type);
+            if (false === $records) {
+                return null;
+            }
+            if ([] !== $records) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
