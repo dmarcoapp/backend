@@ -107,11 +107,8 @@ final readonly class ProcessReportHandler
         $sumCount = 0;
 
         $dmarcPassCount = 0;
-        $dmarcCount = 0;
         $spfPassCount = 0;
-        $spfCount = 0;
         $dkimPassCount = 0;
-        $dkimCount = 0;
         foreach ($feedbackDTO->getRecord() as $feedbackRecordDTO) {
             $rowDTO = $feedbackRecordDTO->getRow();
             $policyEvaluatedDTO = $rowDTO->getPolicyEvaluated();
@@ -164,38 +161,30 @@ final readonly class ProcessReportHandler
             $this->entityManager->persist($reportRecord);
             $report->addRecord($reportRecord);
 
-            // Calculate compliance
-            if (DispositionType::NONE === $reportRecord->getDisposition()) {
-                ++$dmarcPassCount;
+            // Compliance is the share of messages, not of rows, and DMARC
+            // passes on an aligned DKIM or SPF result. The disposition says
+            // nothing about it: under p=none a failing message is "none" too.
+            $dkimAligned = DKIMAlign::PASS === $reportRecord->getDkimAlign();
+            $spfAligned = SPFAlign::PASS === $reportRecord->getSpfAlign();
+            if ($dkimAligned || $spfAligned) {
+                $dmarcPassCount += $rowDTO->getCount();
             }
-            ++$dmarcCount;
-
-            if (DKIMAlign::PASS === $reportRecord->getDkimAlign()) {
-                ++$dkimPassCount;
+            if ($dkimAligned) {
+                $dkimPassCount += $rowDTO->getCount();
             }
-            ++$dkimCount;
-            foreach (explode('/', $reportRecord->getDkimAuth() ?? '') as $dkimAuthResult) {
-                if ('pass' === $dkimAuthResult) {
-                    ++$dkimPassCount;
-                }
-                ++$dkimCount;
+            if ($spfAligned) {
+                $spfPassCount += $rowDTO->getCount();
             }
-
-            if (SPFAlign::PASS === $reportRecord->getSpfAlign()) {
-                ++$spfPassCount;
-            }
-            if (SPFResult::PASS === $reportRecord->getSpfAuth()) {
-                ++$spfPassCount;
-            }
-            $spfCount += 2;
         }
+
+        $share = static fn (int $passCount): ?float => $sumCount > 0 ? $passCount / $sumCount : null;
 
         $report
             ->setSumCount($sumCount)
             ->setIsProcessed(true)
-            ->setDmarcCompliance($dmarcPassCount / $dmarcCount)
-            ->setSpfCompliance($spfPassCount / $spfCount)
-            ->setDkimCompliance($dkimPassCount / $dkimCount)
+            ->setDmarcCompliance($share($dmarcPassCount))
+            ->setSpfCompliance($share($spfPassCount))
+            ->setDkimCompliance($share($dkimPassCount))
             ->setIsVerified($this->checkLegitimacy($feedbackDTO, $report->getEmail()?->getFromAddress() ?? ''))
         ;
 

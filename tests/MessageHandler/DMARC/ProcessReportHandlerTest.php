@@ -371,18 +371,63 @@ XML));
         self::assertSame('example.com', $records[0]->getSpfDomain());
     }
 
-    private function schemaSource(): string
+    public function testInvokeCountsComplianceByMessagesAndAlignmentNotDisposition(): void
     {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rua.xsd';
+        $record = static fn (string $ip, int $count, string $dkim, string $spf): string => <<<XML
+  <record>
+    <row>
+      <source_ip>{$ip}</source_ip>
+      <count>{$count}</count>
+      <policy_evaluated>
+        <disposition>none</disposition>
+        <dkim>{$dkim}</dkim>
+        <spf>{$spf}</spf>
+      </policy_evaluated>
+    </row>
+    <identifiers>
+      <header_from>example.com</header_from>
+    </identifiers>
+    <auth_results>
+      <spf>
+        <domain>example.com</domain>
+        <result>pass</result>
+      </spf>
+    </auth_results>
+  </record>
+XML;
 
-        return (string) file_get_contents($path);
+        // Under p=none every message is delivered, failing ones included.
+        $xml = (string) preg_replace(
+            '#<record>.*</record>#s',
+            $record('192.0.2.1', 6, 'pass', 'fail')
+            .$record('192.0.2.2', 3, 'fail', 'pass')
+            .$record('192.0.2.3', 1, 'fail', 'fail'),
+            $this->validXml(),
+        );
+
+        $report = $this->createReportWithXml($xml);
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $this->entityManager->refresh($report);
+
+        self::assertSame(10, $report->getSumCount());
+        self::assertSame(0.9, $report->getDmarcCompliance());
+        self::assertSame(0.6, $report->getDkimCompliance());
+        self::assertSame(0.3, $report->getSpfCompliance());
     }
 
-    private function rfc9990SchemaSource(): string
+    public function testInvokeLeavesComplianceEmptyWhenTheReportCountsNoMessages(): void
     {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rfc9990.xsd';
+        $report = $this->createReportWithXml(str_replace('<count>1</count>', '<count>0</count>', $this->validXml()));
 
-        return (string) file_get_contents($path);
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $this->entityManager->refresh($report);
+
+        self::assertTrue($report->isProcessed());
+        self::assertSame(0, $report->getSumCount());
+        self::assertNull($report->getDmarcCompliance());
     }
 
     private function rfc9990Handler(): ProcessReportHandler
