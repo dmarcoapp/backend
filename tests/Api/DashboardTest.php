@@ -246,6 +246,28 @@ final class DashboardTest extends ApiIntegrationTestCase
                 disposition: DispositionType::QUARANTINE,
                 sourceIp: '198.51.100.10',
                 sourceIpInfo: $ipInfo,
+                aligned: false,
+            )
+        );
+
+        // Failed DMARC but delivered, as under p=none: still an offender.
+        $report->addRecord(
+            $this->createReportRecord(
+                report: $report,
+                count: 2,
+                disposition: DispositionType::NONE,
+                sourceIp: '198.51.100.30',
+                aligned: false,
+            )
+        );
+
+        // Blocked although it passed, by the receiver's own choice: not one.
+        $report->addRecord(
+            $this->createReportRecord(
+                report: $report,
+                count: 1,
+                disposition: DispositionType::REJECT,
+                sourceIp: '198.51.100.40',
             )
         );
 
@@ -289,6 +311,7 @@ final class DashboardTest extends ApiIntegrationTestCase
         self::assertSame('HU', $payload['topOffenders'][0]['sourceIpInfo']['orgCountry'] ?? null);
         self::assertSame('Example Org', $payload['topOffenders'][0]['sourceIpInfo']['orgName'] ?? null);
         self::assertSame('tech@example.net', $payload['topOffenders'][0]['sourceIpInfo']['orgTechEmail'] ?? null);
+        self::assertSame(['198.51.100.10', '198.51.100.30'], array_column($payload['topOffenders'], 'sourceIp'));
 
         self::assertSame('198.51.100.20', $payload['topSenders'][0]['sourceIp'] ?? null);
         self::assertSame(6, $payload['topSenders'][0]['count'] ?? null);
@@ -312,6 +335,7 @@ final class DashboardTest extends ApiIntegrationTestCase
         DispositionType $disposition,
         string $sourceIp = '192.0.2.1',
         ?IpInfo $sourceIpInfo = null,
+        bool $aligned = true,
     ): ReportRecord {
         $record = new ReportRecord();
         $record
@@ -320,8 +344,8 @@ final class DashboardTest extends ApiIntegrationTestCase
             ->setSourceIpInfo($sourceIpInfo)
             ->setCount($count)
             ->setDisposition($disposition)
-            ->setDkimAlign(DKIMAlign::PASS)
-            ->setSpfAlign(SPFAlign::PASS)
+            ->setDkimAlign($aligned ? DKIMAlign::PASS : DKIMAlign::FAIL)
+            ->setSpfAlign($aligned ? SPFAlign::PASS : SPFAlign::FAIL)
             ->setDkimAuth('pass')
             ->setDkimDomain('example.com')
             ->setDkimSelector('selector')

@@ -549,18 +549,14 @@ class ReportRepository extends ServiceEntityRepository
         ]];
     }
 
+    /**
+     * The sources with the most messages that failed DMARC, whatever the
+     * receiver then did with them. Under p=none failing mail is delivered,
+     * and that is when it most needs to be seen.
+     */
     public function getOffendersInDatePeriod(\DatePeriod $period, int $limit = 5): array
     {
-        $affectedReportsQueryBuilder = $this->createQueryBuilder('r');
-        $affectedReportsQueryBuilder
-            ->select('r.id')
-            ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
-            ->andWhere('r.isProcessed = true')
-        ;
-
-        $topOffendingIpsQueryBuilder = $this->getEntityManager()->createQueryBuilder();
-        $topOffendingIpsQueryBuilder
+        $topOffendingIpsQueryBuilder = $this->createRecordsInPeriodQueryBuilder($period)
             ->select(
                 'rr.sourceIp AS sourceIp',
                 'SUM(rr.count) AS count',
@@ -569,15 +565,10 @@ class ReportRepository extends ServiceEntityRepository
                 'MAX(rr.sourceIpInfo.orgName) AS orgName',
                 'MAX(rr.sourceIpInfo.orgTechEmail) AS orgTechEmail',
             )
-            ->from(ReportRecord::class, 'rr')
-            ->where($topOffendingIpsQueryBuilder->expr()->in('rr.report', $affectedReportsQueryBuilder->getDQL()))
-            ->andWhere('rr.disposition != :disposition')
+            ->andWhere('NOT ('.self::ALIGNED.')')
             ->groupBy('rr.sourceIp')
             ->orderBy('count', 'DESC')
             ->setMaxResults($limit)
-            ->setParameter('disposition', DispositionType::NONE->value)
-            ->setParameter('startDate', $period->getStartDate())
-            ->setParameter('endDate', $period->getEndDate())
         ;
 
         return array_map(
