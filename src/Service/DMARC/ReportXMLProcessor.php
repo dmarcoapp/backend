@@ -134,6 +134,7 @@ final readonly class ReportXMLProcessor
 
         $prevInternalErrors = libxml_use_internal_errors(true);
         $prevEntityLoader = libxml_get_external_entity_loader();
+
         try {
             if (!libxml_set_external_entity_loader(static fn () => null)) {
                 throw new \LogicException('Could not switch off external entity loading.');
