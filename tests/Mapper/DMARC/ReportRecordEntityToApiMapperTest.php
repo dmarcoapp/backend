@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Mapper\DMARC;
 
 use App\DTO\Output\DMARC\IpInfoApi;
+use App\DTO\Output\DMARC\PolicyOverrideReasonApi;
 use App\DTO\Output\DMARC\ReportRecordApi;
 use App\Entity\DMARC\IpInfo;
 use App\Entity\DMARC\Report;
@@ -52,6 +53,9 @@ final class ReportRecordEntityToApiMapperTest extends TestCase
             ->setDkimSelector('selector')
             ->setSpfAuth(SPFResult::PASS)
             ->setSpfDomain('example.com')
+            ->setHeaderFrom('news.example.com')
+            ->setEnvelopeFrom('bounces.example.net')
+            ->setOverrideReasons([['type' => 'forwarded', 'comment' => null]])
         ;
 
         $ipInfoApi = new IpInfoApi();
@@ -83,6 +87,9 @@ final class ReportRecordEntityToApiMapperTest extends TestCase
         self::assertSame('selector', $dto->dkimSelector);
         self::assertSame(SPFResult::PASS, $dto->spfAuth);
         self::assertSame('example.com', $dto->spfDomain);
+        self::assertSame('news.example.com', $dto->headerFrom);
+        self::assertSame('bounces.example.net', $dto->envelopeFrom);
+        self::assertEquals([new PolicyOverrideReasonApi('forwarded')], $dto->overrideReasons);
     }
 
     public function testLoadThrowsWhenRecordIdIsMissing(): void

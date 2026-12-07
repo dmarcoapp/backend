@@ -6,6 +6,7 @@ namespace App\MessageHandler\DMARC;
 
 use App\DTO\Input\DMARC\ReportXML\Dkim;
 use App\DTO\Input\DMARC\ReportXML\Feedback;
+use App\DTO\Input\DMARC\ReportXML\PolicyOverrideReason;
 use App\DTO\Input\DMARC\ReportXML\Spf;
 use App\Entity\DMARC\IpInfo;
 use App\Entity\DMARC\ReportRecord;
@@ -138,6 +139,12 @@ final readonly class ProcessReportHandler
                 ->setSpfDomain(
                     implode('/', array_map(fn (Spf $spf) => $spf->getDomain(), $spfAuthResultDTO))
                 )
+                ->setHeaderFrom(self::column($feedbackRecordDTO->getIdentifiers()->getHeaderFrom()))
+                ->setEnvelopeFrom(self::column($feedbackRecordDTO->getIdentifiers()->getEnvelopeFrom()))
+                ->setOverrideReasons(array_map(
+                    static fn (PolicyOverrideReason $reason): array => ['type' => $reason->getType(), 'comment' => $reason->getComment()],
+                    $policyEvaluatedDTO->getReasons(),
+                ) ?: null)
             ;
 
             try {
@@ -189,6 +196,14 @@ final readonly class ProcessReportHandler
         ;
 
         $this->entityManager->flush();
+    }
+
+    /**
+     * What a reporter wrote, cut to fit a 255-character column.
+     */
+    private static function column(?string $value): ?string
+    {
+        return null === $value ? null : mb_substr($value, 0, 255);
     }
 
     /**

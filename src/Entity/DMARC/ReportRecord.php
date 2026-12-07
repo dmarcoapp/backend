@@ -12,6 +12,7 @@ use App\Enum\DMARC\DKIMAlign;
 use App\Enum\DMARC\SPFAlign;
 use App\Enum\DMARC\SPFResult;
 use App\Repository\DMARC\ReportRecordRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Uid\Uuid;
@@ -62,10 +63,28 @@ class ReportRecord implements EntityInterface, FilterableInterface, SortableInte
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $spfDomain = null;
 
+    /**
+     * The From domain of the messages, which may be a subdomain of the
+     * report's domain.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $headerFrom = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $envelopeFrom = null;
+
+    /**
+     * Why the receiver did not apply the policy as published.
+     *
+     * @var null|list<array{type: string, comment: ?string}>
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $overrideReasons = null;
+
     #[\Override]
     public static function getAvailableFilterFields(): array
     {
-        return ['sourceIp', 'count', 'disposition'];
+        return ['sourceIp', 'count', 'disposition', 'headerFrom'];
     }
 
     #[\Override]
@@ -220,6 +239,44 @@ class ReportRecord implements EntityInterface, FilterableInterface, SortableInte
     public function setSpfDomain(?string $spfDomain): static
     {
         $this->spfDomain = $spfDomain;
+
+        return $this;
+    }
+
+    public function getHeaderFrom(): ?string
+    {
+        return $this->headerFrom;
+    }
+
+    public function setHeaderFrom(?string $headerFrom): static
+    {
+        $this->headerFrom = $headerFrom;
+
+        return $this;
+    }
+
+    public function getEnvelopeFrom(): ?string
+    {
+        return $this->envelopeFrom;
+    }
+
+    public function setEnvelopeFrom(?string $envelopeFrom): static
+    {
+        $this->envelopeFrom = $envelopeFrom;
+
+        return $this;
+    }
+
+    /** @return null|list<array{type: string, comment: ?string}> */
+    public function getOverrideReasons(): ?array
+    {
+        return $this->overrideReasons;
+    }
+
+    /** @param null|list<array{type: string, comment: ?string}> $overrideReasons */
+    public function setOverrideReasons(?array $overrideReasons): static
+    {
+        $this->overrideReasons = $overrideReasons;
 
         return $this;
     }

@@ -10,6 +10,8 @@ final readonly class PolicyEvaluated
         private string $disposition,
         private string $dkim,
         private string $spf,
+        /** @var list<PolicyOverrideReason> */
+        private array $reasons = [],
     ) {}
 
     public function getDisposition(): string
@@ -25,5 +27,11 @@ final readonly class PolicyEvaluated
     public function getSpf(): string
     {
         return $this->spf;
+    }
+
+    /** @return list<PolicyOverrideReason> */
+    public function getReasons(): array
+    {
+        return $this->reasons;
     }
 }

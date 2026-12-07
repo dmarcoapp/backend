@@ -25,6 +25,11 @@ final class ReportRecordApi
     public ?string $dkimSelector;
     public ?SPFResult $spfAuth;
     public ?string $spfDomain;
+    public ?string $headerFrom = null;
+    public ?string $envelopeFrom = null;
+
+    /** @var PolicyOverrideReasonApi[] */
+    public array $overrideReasons = [];
 
     public function __construct(Uuid $id)
     {

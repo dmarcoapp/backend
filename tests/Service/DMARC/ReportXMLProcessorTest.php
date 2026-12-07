@@ -380,6 +380,33 @@ XML));
         $xml = str_replace('<spf>fail</spf>', '<spf>fail</spf><reason><type></type><comment></comment></reason>', $this->validXml());
 
         self::assertTrue($processor->validate($xml));
+        self::assertSame([], $processor->deserialize($xml)->getRecord()[0]->getRow()->getPolicyEvaluated()->getReasons());
+    }
+
+    public function testReadsPolicyOverrideReasons(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(
+            '<spf>fail</spf>',
+            '<spf>fail</spf><reason><type>Mailing_List</type></reason><reason><comment>seen before</comment></reason>',
+            $this->validXml(),
+        );
+
+        $reasons = $processor->deserialize($xml)->getRecord()[0]->getRow()->getPolicyEvaluated()->getReasons();
+        self::assertCount(2, $reasons);
+        self::assertSame('mailing_list', $reasons[0]->getType());
+        self::assertNull($reasons[0]->getComment());
+        self::assertSame('other', $reasons[1]->getType());
+        self::assertSame('seen before', $reasons[1]->getComment());
+    }
+
+    public function testReadsTheEnvelopeFrom(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+
+        $identifiers = $processor->deserialize($this->validXmlWithVendorExtras())->getRecord()[0]->getIdentifiers();
+        self::assertSame('bounce@example.com', $identifiers->getEnvelopeFrom());
+        self::assertNull($processor->deserialize($this->validXml())->getRecord()[0]->getIdentifiers()->getEnvelopeFrom());
     }
 
     public function testReadsAnRfc9990ReportWithoutItsNamespace(): void

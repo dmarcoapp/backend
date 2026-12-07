@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mapper\DMARC;
 
 use App\DTO\Output\DMARC\IpInfoApi;
+use App\DTO\Output\DMARC\PolicyOverrideReasonApi;
 use App\DTO\Output\DMARC\ReportRecordApi;
 use App\Entity\DMARC\ReportRecord;
 use Symfonycasts\MicroMapper\AsMapper;
@@ -55,6 +56,12 @@ final readonly class ReportRecordEntityToApiMapper implements MapperInterface
         $dto->dkimSelector = $entity->getDkimSelector();
         $dto->spfAuth = $entity->getSpfAuth();
         $dto->spfDomain = $entity->getSpfDomain();
+        $dto->headerFrom = $entity->getHeaderFrom();
+        $dto->envelopeFrom = $entity->getEnvelopeFrom();
+        $dto->overrideReasons = array_map(
+            static fn (array $reason): PolicyOverrideReasonApi => new PolicyOverrideReasonApi($reason['type'], $reason['comment']),
+            $entity->getOverrideReasons() ?? [],
+        );
 
         return $dto;
     }

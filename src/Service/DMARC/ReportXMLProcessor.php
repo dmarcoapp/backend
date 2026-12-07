@@ -10,6 +10,7 @@ use App\DTO\Input\DMARC\ReportXML\Dkim;
 use App\DTO\Input\DMARC\ReportXML\Feedback;
 use App\DTO\Input\DMARC\ReportXML\Identifiers;
 use App\DTO\Input\DMARC\ReportXML\PolicyEvaluated;
+use App\DTO\Input\DMARC\ReportXML\PolicyOverrideReason;
 use App\DTO\Input\DMARC\ReportXML\PolicyPublished;
 use App\DTO\Input\DMARC\ReportXML\Record;
 use App\DTO\Input\DMARC\ReportXML\ReportMetadata;
@@ -216,10 +217,20 @@ final readonly class ReportXMLProcessor
 
         // A record without its evaluation counts as not aligned and not acted on.
         $evaluated = $this->child($row, 'policy_evaluated');
+        $reasons = [];
+        foreach ($this->children($evaluated, 'reason') as $element) {
+            $type = $this->word($element, 'type');
+            $comment = $this->text($element, 'comment');
+            // An empty <reason> says nothing; a comment alone is an "other".
+            if (null !== $type || null !== $comment) {
+                $reasons[] = new PolicyOverrideReason(type: $type ?? 'other', comment: $comment);
+            }
+        }
         $policyEvaluated = new PolicyEvaluated(
             disposition: $this->word($evaluated, 'disposition') ?? 'none',
             dkim: $this->word($evaluated, 'dkim') ?? 'fail',
             spf: $this->word($evaluated, 'spf') ?? 'fail',
+            reasons: $reasons,
         );
 
         // Some reporters call the element <identities>.
@@ -250,7 +261,10 @@ final readonly class ReportXMLProcessor
 
         return new Record(
             row: new Row(source_ip: $sourceIp, count: $count, policy_evaluated: $policyEvaluated),
-            identifiers: new Identifiers(header_from: $this->text($identifiers, 'header_from') ?? $policyDomain),
+            identifiers: new Identifiers(
+                header_from: $this->word($identifiers, 'header_from') ?? $policyDomain,
+                envelope_from: $this->word($identifiers, 'envelope_from'),
+            ),
             auth_results: new AuthResults(dkim: $dkim, spf: $spf),
         );
     }

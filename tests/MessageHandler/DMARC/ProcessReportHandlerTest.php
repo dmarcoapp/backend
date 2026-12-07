@@ -417,6 +417,31 @@ XML;
         self::assertSame(0.3, $report->getSpfCompliance());
     }
 
+    public function testInvokeKeepsTheSendersDomainsAndWhyThePolicyWasOverridden(): void
+    {
+        $xml = str_replace(
+            ['<spf>pass</spf>
+      </policy_evaluated>', '<header_from>example.com</header_from>'],
+            ['<spf>pass</spf>
+        <reason><type>forwarded</type></reason>
+        <reason><type>local_policy</type><comment>arrived through a list</comment></reason>
+      </policy_evaluated>', '<header_from>News.Example.com</header_from><envelope_from>bounces.example.net</envelope_from>'],
+            $this->validXml(),
+        );
+        $report = $this->createReportWithXml($xml);
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+        self::assertCount(1, $records);
+        self::assertSame('news.example.com', $records[0]->getHeaderFrom());
+        self::assertSame('bounces.example.net', $records[0]->getEnvelopeFrom());
+        self::assertSame(
+            [['type' => 'forwarded', 'comment' => null], ['type' => 'local_policy', 'comment' => 'arrived through a list']],
+            $records[0]->getOverrideReasons(),
+        );
+    }
+
     public function testInvokeLeavesComplianceEmptyWhenTheReportCountsNoMessages(): void
     {
         $report = $this->createReportWithXml(str_replace('<count>1</count>', '<count>0</count>', $this->validXml()));
