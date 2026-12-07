@@ -56,7 +56,7 @@ Services in the Docker stack:
   certificate
 - Reports uploaded through the API with revocable keys, as XML, gzip, or zip
 - Signed inbound webhook for a mail gateway, carrying the report XML
-- Report archives unpacked within size and compression ratio limits, and XML
+- Report archives unpacked within size limits counted while unpacking, and XML
   with a document type refused
 - DMARC aggregate reports read under RFC 7489 and RFC 9990, tolerant of the
   ways reporters stray from the schemas; a record without a readable source IP

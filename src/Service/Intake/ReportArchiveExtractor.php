@@ -26,12 +26,6 @@ final readonly class ReportArchiveExtractor
     public const int MAX_INPUT_BYTES = 10 * 1024 * 1024;
 
     /**
-     * How many times larger than its compressed form a report may unpack to.
-     * Reports compress well, but not past this, while a zip or gzip bomb does.
-     */
-    public const int MAX_COMPRESSION_RATIO = 60;
-
-    /**
      * A report zip holds one file. A few directory entries are tolerated, a
      * long list of entries is not even looked at.
      */
@@ -103,7 +97,6 @@ final readonly class ReportArchiveExtractor
             throw new \LogicException('Could not start decompressing.');
         }
 
-        $limit = $this->unpackedLimit(strlen($content));
         $xml = '';
         $length = strlen($content);
         for ($offset = 0; $offset < $length; $offset += self::CHUNK_BYTES) {
@@ -120,7 +113,7 @@ final readonly class ReportArchiveExtractor
             }
 
             $xml .= $chunk;
-            if (strlen($xml) > $limit) {
+            if (strlen($xml) > self::MAX_XML_BYTES) {
                 throw new ReportArchiveException('The gzip file unpacks past the size limit.');
             }
         }
@@ -150,13 +143,13 @@ final readonly class ReportArchiveExtractor
                 throw new \RuntimeException('Could not write a temporary file.');
             }
 
-            return $this->unzipFile($path, strlen($content));
+            return $this->unzipFile($path);
         } finally {
             @unlink($path);
         }
     }
 
-    private function unzipFile(string $path, int $compressedLength): string
+    private function unzipFile(string $path): string
     {
         $zip = new \ZipArchive();
         if (true !== $zip->open($path, \ZipArchive::RDONLY | \ZipArchive::CHECKCONS)) {
@@ -205,7 +198,7 @@ final readonly class ReportArchiveExtractor
                 throw new ReportArchiveException('The zip file holds no report.');
             }
 
-            return $this->xmlOrFail($this->readEntry($zip, $reportIndex, $this->unpackedLimit($compressedLength)));
+            return $this->xmlOrFail($this->readEntry($zip, $reportIndex));
         } finally {
             $zip->close();
         }
@@ -215,7 +208,7 @@ final readonly class ReportArchiveExtractor
      * Reads one entry, counting what comes out, because the sizes in the zip
      * headers are whatever the archive claims.
      */
-    private function readEntry(\ZipArchive $zip, int $index, int $limit): string
+    private function readEntry(\ZipArchive $zip, int $index): string
     {
         $stream = $zip->getStreamIndex($index);
         if (false === $stream) {
@@ -230,7 +223,7 @@ final readonly class ReportArchiveExtractor
                     throw new ReportArchiveException('The zip file is damaged.');
                 }
                 $xml .= $chunk;
-                if (strlen($xml) > $limit) {
+                if (strlen($xml) > self::MAX_XML_BYTES) {
                     throw new ReportArchiveException('The zip file unpacks past the size limit.');
                 }
             }
@@ -239,11 +232,6 @@ final readonly class ReportArchiveExtractor
         } finally {
             fclose($stream);
         }
-    }
-
-    private function unpackedLimit(int $compressedLength): int
-    {
-        return min(self::MAX_XML_BYTES, $compressedLength * self::MAX_COMPRESSION_RATIO);
     }
 
     private function xmlOrFail(string $xml): string

@@ -36,6 +36,19 @@ final class ReportArchiveExtractorTest extends TestCase
         self::assertSame(self::XML, new ReportArchiveExtractor()->extract($zip));
     }
 
+    public function testUnpacksAReportThatCompressesFarBetterThanMost(): void
+    {
+        // A large report of near-identical records shrinks to about a
+        // hundredth; only its unpacked size is limited.
+        $record = '<record><row><source_ip>192.0.2.1</source_ip><count>1</count></row></record>';
+        $xml = '<?xml version="1.0"?><feedback>'.str_repeat($record, 20000).'</feedback>';
+        $gzip = (string) gzencode($xml, 9);
+        self::assertGreaterThan(100, \strlen($xml) / \strlen($gzip));
+
+        self::assertSame($xml, new ReportArchiveExtractor()->extract($gzip));
+        self::assertSame($xml, new ReportArchiveExtractor()->extract(self::zip(['report.xml' => $xml])));
+    }
+
     public function testToleratesADirectoryEntryInAZip(): void
     {
         $zip = self::zip(['reports/' => null, 'reports/report.xml' => self::XML]);
@@ -65,7 +78,6 @@ final class ReportArchiveExtractorTest extends TestCase
         yield 'too large before unpacking' => [str_repeat('<', ReportArchiveExtractor::MAX_INPUT_BYTES + 1), 'size limit'];
         yield 'plain XML past the limit' => [$bigXml, 'size limit'];
         yield 'gzip bomb past the limit' => [(string) gzencode($bigXml, 9), 'size limit'];
-        yield 'gzip that unpacks far past its ratio' => [(string) gzencode('<feedback>'.str_repeat('a', 2 * 1024 * 1024).'</feedback>', 9), 'size limit'];
         yield 'truncated gzip' => [substr((string) gzencode(self::XML), 0, -12), 'truncated'];
         yield 'gzip with junk after it' => [gzencode(self::XML).'junk', 'goes on after'];
         yield 'two gzip members' => [gzencode(self::XML).gzencode(self::XML), 'goes on after'];
