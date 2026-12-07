@@ -42,7 +42,7 @@ final readonly class ReportEntityToApiMapper implements MapperInterface
 
         $email = $entity->getEmail();
         $domainName = $entity->getDomain();
-        $domainEntity = null === $domainName ? null : $this->domainRepository->findOneBy(['domain' => $domainName]);
+        $domainEntity = null === $domainName ? null : $this->domainRepository->findOneByName($domainName);
 
         $dto->receivedAt = $email?->getCreatedAt();
         $dto->source = $email?->getSource();

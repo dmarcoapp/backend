@@ -96,7 +96,7 @@ final class ProcessEmailHandlerUnitTest extends TestCase
         );
 
         $domainRepository = $this->createStub(DomainRepository::class);
-        $domainRepository->method('findOneBy')->willReturn(new Domain('example.com'));
+        $domainRepository->method('findOneByName')->willReturn(new Domain('example.com'));
 
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::once())->method('flush');

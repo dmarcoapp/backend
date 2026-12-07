@@ -147,7 +147,7 @@ final readonly class ProcessEmailHandler
                 return;
             }
 
-            $domain = $this->domainRepository->findOneBy(['domain' => $reportDomain]);
+            $domain = $this->domainRepository->findOneByName($reportDomain);
             if (null === $domain) {
                 $domain = new Domain($reportDomain);
                 $this->entityManager->persist($domain);

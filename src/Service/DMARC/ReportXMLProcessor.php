@@ -193,7 +193,8 @@ final readonly class ReportXMLProcessor
     private function readPolicyPublished(\DOMElement $policy): PolicyPublished
     {
         return new PolicyPublished(
-            domain: $this->text($policy, 'domain')
+            // Domain names are not case-sensitive; one spelling keeps one domain.
+            domain: $this->word($policy, 'domain')
                 ?? throw new ReportXMLException('The report has no policy <domain>.'),
             adkim: $this->word($policy, 'adkim'),
             aspf: $this->word($policy, 'aspf'),

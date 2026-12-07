@@ -148,6 +148,32 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
         self::assertEquals(new \DateTimeImmutable('2024-01-01 10:00:00'), $domain->getLastReportAt());
     }
 
+    public function testInvokeKeepsOneDomainWhateverCaseAReportWritesItIn(): void
+    {
+        $emailRepository = self::getContainer()->get(EmailRepository::class);
+        $domainRepository = self::getContainer()->get(DomainRepository::class);
+
+        // Stored before reports were lower-cased.
+        $domain = new Domain('Example.com');
+        $domainRepository->save($domain);
+
+        $messageBus = $this->createStub(MessageBusInterface::class);
+        $messageBus
+            ->method('dispatch')
+            ->willReturnCallback(static fn (object $message): Envelope => new Envelope($message))
+        ;
+        $handler = $this->createHandler($emailRepository, $messageBus, $this->createStub(LoggerInterface::class));
+
+        $email = $this->createEmail('report.xml', $this->validXml('192.0.2.1', 'EXAMPLE.COM'));
+        $emailRepository->save($email);
+        $handler(new ProcessEmail($email->getId()->toRfc4122()));
+
+        self::assertCount(1, $domainRepository->findAll());
+        self::assertSame('example.com', $this->entityManager->getRepository(Report::class)->findOneBy(['email' => $email])?->getDomain());
+        $this->entityManager->refresh($domain);
+        self::assertNotNull($domain->getLastReportAt());
+    }
+
     public function testInvokeUpdatesExistingReportWhenPresent(): void
     {
         $emailRepository = self::getContainer()->get(EmailRepository::class);

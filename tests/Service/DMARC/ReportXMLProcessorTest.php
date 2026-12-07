@@ -410,6 +410,14 @@ XML));
         self::assertSame('pass', ($record->getAuthResults()->getDkim() ?? [])[0]->getResult());
     }
 
+    public function testLowerCasesThePolicyDomain(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace('<domain>example.com</domain>', '<domain>Example.COM</domain>', $this->validXml());
+
+        self::assertSame('example.com', $processor->deserialize($xml)->getPolicyPublished()->getDomain());
+    }
+
     public function testReadsTheOldNamesOfSpfErrors(): void
     {
         $processor = new ReportXMLProcessor(new NullLogger());

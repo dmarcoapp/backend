@@ -65,7 +65,7 @@ final class ReportEntityToApiMapperTest extends TestCase
         $domainRepository = $this->createMock(DomainRepository::class);
         $domainRepository
             ->expects(self::once())
-            ->method('findOneBy')
+            ->method('findOneByName')
             ->willReturn($domain)
         ;
 
