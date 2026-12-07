@@ -134,6 +134,10 @@ final class PlatformSettingsController extends AbstractController
             $settings->setMcpEnabled($input->mcpEnabled);
         }
 
+        if (null !== $input->updateCheckEnabled) {
+            $settings->setUpdateCheckEnabled($input->updateCheckEnabled);
+        }
+
         if (null !== $input->reportAddressDomain) {
             $domain = strtolower(trim($input->reportAddressDomain));
             $settings->setReportAddressDomain('' === $domain ? null : $domain);

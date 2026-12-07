@@ -76,6 +76,15 @@ final readonly class PlatformSettingsProvider
         return true === $this->settings()->isMcpEnabled();
     }
 
+    /**
+     * The daily look at GitHub for a newer release. It came after the settings
+     * moved into the database, so it has no environment variable either.
+     */
+    public function isUpdateCheckEnabled(): bool
+    {
+        return false !== $this->settings()->isUpdateCheckEnabled();
+    }
+
     public function reportAddressToken(): string
     {
         return $this->settings()->getReportAddressToken();

@@ -55,6 +55,8 @@ final readonly class PlatformSettingsUpdate
         public ?bool $webhookEnabled = null,
         #[Assert\Type(type: 'bool')]
         public ?bool $mcpEnabled = null,
+        #[Assert\Type(type: 'bool')]
+        public ?bool $updateCheckEnabled = null,
         // The domain of the mail gateway's report address. Empty removes it.
         #[Assert\Length(max: 255)]
         #[Assert\AtLeastOneOf([

@@ -31,6 +31,7 @@ final class PlatformSettingsTest extends ApiIntegrationTestCase
         self::assertSame('platform', $payload['mode']);
         self::assertSame(365, $payload['reportRetentionDays']);
         self::assertTrue($payload['ipLookupEnabled']);
+        self::assertTrue($payload['updateCheckEnabled']);
         self::assertSame('UTC', $payload['displayTimezone']);
         self::assertFalse($payload['mailConfigured']);
         self::assertNull($payload['smtpHost']);

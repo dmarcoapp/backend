@@ -58,6 +58,11 @@ final class PlatformSettingsApi
     public bool $mcpEnabled = false;
 
     /**
+     * Whether the backend asks GitHub once a day for the latest release.
+     */
+    public bool $updateCheckEnabled = true;
+
+    /**
      * Settings still set in the environment that nothing reads any more.
      *
      * @var list<string>

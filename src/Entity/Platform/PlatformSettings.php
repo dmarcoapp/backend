@@ -99,6 +99,13 @@ class PlatformSettings
     private ?bool $mcpEnabled = null;
 
     /**
+     * Whether the backend asks GitHub, once a day, for the latest release.
+     * On unless switched off.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?bool $updateCheckEnabled = null;
+
+    /**
      * When each environment variable was taken over, by name.
      *
      * @var array<string, string>
@@ -302,6 +309,18 @@ class PlatformSettings
     public function setMcpEnabled(?bool $mcpEnabled): static
     {
         $this->mcpEnabled = $mcpEnabled;
+
+        return $this->touch();
+    }
+
+    public function isUpdateCheckEnabled(): ?bool
+    {
+        return $this->updateCheckEnabled;
+    }
+
+    public function setUpdateCheckEnabled(?bool $updateCheckEnabled): static
+    {
+        $this->updateCheckEnabled = $updateCheckEnabled;
 
         return $this->touch();
     }
