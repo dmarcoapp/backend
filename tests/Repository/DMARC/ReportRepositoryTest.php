@@ -140,6 +140,36 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
         self::assertSame(1, $deleted);
     }
 
+    public function testAReportThatCrossesTheEndOfAPeriodCountsOnceInThePeriodItBeginsIn(): void
+    {
+        $repository = self::getContainer()->get(ReportRepository::class);
+        $utc = new \DateTimeZone('UTC');
+
+        // 22:00 to 22:00 UTC, as reporters on central European midnight send.
+        $report = $this->createReport(
+            domain: 'example.com',
+            begin: new \DateTimeImmutable('2024-01-07 22:00:00', $utc),
+            end: new \DateTimeImmutable('2024-01-08 22:00:00', $utc),
+            reportingOrganization: 'Reporter',
+            sumCount: 1,
+            createdAt: new \DateTimeImmutable('2024-01-09 06:00:00', $utc),
+        );
+        $this->addReportRecord($report, DispositionType::QUARANTINE);
+        $this->entityManager->flush();
+
+        $day = new \DateInterval('P1D');
+        $firstWeek = new \DatePeriod(new \DateTimeImmutable('2024-01-01 00:00:00', $utc), $day, new \DateTimeImmutable('2024-01-08 00:00:00', $utc));
+        $secondWeek = new \DatePeriod(new \DateTimeImmutable('2024-01-08 00:00:00', $utc), $day, new \DateTimeImmutable('2024-01-15 00:00:00', $utc));
+
+        self::assertSame(1, $repository->getReportCountInDatePeriod($firstWeek));
+        self::assertSame(1, $repository->getSumCountInDatePeriod($firstWeek));
+        self::assertSame(1, $repository->getThreatCount($firstWeek));
+        self::assertSame(1, $repository->getMessageCountByDate($firstWeek)['2024-01-07']);
+        self::assertSame(0, $repository->getReportCountInDatePeriod($secondWeek));
+        self::assertSame(0, $repository->getSumCountInDatePeriod($secondWeek));
+        self::assertSame([], $repository->getOffendersInDatePeriod($secondWeek));
+    }
+
     public function testWeeklyQueriesCountMessagesByOutcome(): void
     {
         $repository = self::getContainer()->get(ReportRepository::class);

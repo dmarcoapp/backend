@@ -28,6 +28,10 @@ class ReportRepository extends ServiceEntityRepository
 {
     use PaginationAwareTrait;
 
+    // A report belongs to the period it begins in, the same day the charts
+    // put it on. Reports do not all run midnight to midnight UTC, and one
+    // that crosses the end of a period is still counted, once.
+
     // DQL condition of a record that passed DMARC: aligned on DKIM or on SPF.
     // Needs the parameters createRecordsInPeriodQueryBuilder() sets.
     private const string ALIGNED = 'rr.dkimAlign = :dkimPass OR rr.spfAlign = :spfPass';
@@ -157,7 +161,7 @@ class ReportRepository extends ServiceEntityRepository
         $queryBuilder
             ->select('COUNT(r)')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
             ->setParameter('startDate', $period->getStartDate())
             ->setParameter('endDate', $period->getEndDate())
@@ -176,7 +180,7 @@ class ReportRepository extends ServiceEntityRepository
         $queryBuilder
             ->select('SUM(r.sumCount)')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
             ->setParameter('startDate', $period->getStartDate())
             ->setParameter('endDate', $period->getEndDate())
@@ -263,7 +267,7 @@ class ReportRepository extends ServiceEntityRepository
             ->select('LOWER(r.domain) AS domain', 'r.pPolicy AS policy', 'r.pctPolicy AS percent', 'r.spPolicy AS subdomainPolicy')
             ->join('r.email', 'em')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
             ->andWhere('r.domain IS NOT NULL')
             ->andWhere('r.pPolicy IS NOT NULL')
@@ -436,7 +440,7 @@ class ReportRepository extends ServiceEntityRepository
         $subQueryBuilder
             ->select('r.id')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
         ;
 
@@ -470,9 +474,9 @@ class ReportRepository extends ServiceEntityRepository
 
         $qb->select('r.beginDate AS date', 'r.sumCount AS cnt')
             ->where('r.beginDate >= :start')
-            ->andWhere('r.endDate <= :end')
+            ->andWhere('r.beginDate < :end')
             ->setParameter('start', $period->getStartDate()->format('Y-m-d 00:00:00'))
-            ->setParameter('end', $period->getEndDate()->format('Y-m-d 23:59:59'))
+            ->setParameter('end', $period->getEndDate()->format('Y-m-d H:i:s'))
         ;
 
         $dbResults = $qb->getQuery()->getArrayResult();
@@ -500,10 +504,10 @@ class ReportRepository extends ServiceEntityRepository
             ->from(ReportRecord::class, 'rr')
             ->join('rr.report', 'r')
             ->andWhere('r.beginDate >= :start')
-            ->andWhere('r.endDate <= :end')
+            ->andWhere('r.beginDate < :end')
             ->andWhere('rr.disposition != :dispositions')
             ->setParameter('start', $period->getStartDate()->format('Y-m-d 00:00:00'))
-            ->setParameter('end', $period->getEndDate()->format('Y-m-d 23:59:59'))
+            ->setParameter('end', $period->getEndDate()->format('Y-m-d H:i:s'))
             ->setParameter('dispositions', DispositionType::NONE->value)
         ;
 
@@ -592,7 +596,7 @@ class ReportRepository extends ServiceEntityRepository
         $affectedReportsQueryBuilder
             ->select('r.id')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
         ;
 
@@ -636,7 +640,7 @@ class ReportRepository extends ServiceEntityRepository
         $affectedReportsQueryBuilder
             ->select('r.id')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
         ;
 
@@ -677,7 +681,7 @@ class ReportRepository extends ServiceEntityRepository
                 'COUNT(r.id) AS count',
             )
             ->andWhere('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
             ->andWhere('r.reportingOrganization IS NOT NULL')
             ->groupBy('r.reportingOrganization')
@@ -732,7 +736,7 @@ class ReportRepository extends ServiceEntityRepository
             ->from(ReportRecord::class, 'rr')
             ->join('rr.report', 'r')
             ->where('r.beginDate >= :startDate')
-            ->andWhere('r.endDate <= :endDate')
+            ->andWhere('r.beginDate < :endDate')
             ->andWhere('r.isProcessed = true')
             ->setParameter('dkimPass', DKIMAlign::PASS->value)
             ->setParameter('spfPass', SPFAlign::PASS->value)
