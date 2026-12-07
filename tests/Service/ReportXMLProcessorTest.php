@@ -17,7 +17,7 @@ final class ReportXMLProcessorTest extends TestCase
 {
     public function testValidateRejectsInvalidXml(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
 
         self::assertFalse($processor->validate('<not-xml'));
     }
@@ -25,7 +25,7 @@ final class ReportXMLProcessorTest extends TestCase
     public function testValidateAcceptsValidXml(): void
     {
         $logger = new TestLogger();
-        $processor = new ReportXMLProcessor($logger, $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor($logger);
 
         $result = $processor->validate($this->validXml());
 
@@ -38,7 +38,7 @@ final class ReportXMLProcessorTest extends TestCase
 
     public function testValidateAcceptsAReportWithoutAnXmlDeclaration(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
         $withoutDeclaration = (string) preg_replace('/^<\?xml[^>]*\?>\s*/', '', $this->validXml());
 
         self::assertStringStartsWith('<feedback', $withoutDeclaration);
@@ -59,7 +59,7 @@ final class ReportXMLProcessorTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('documentTypeProvider')]
     public function testValidateRefusesADocumentType(string $documentType): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
         $xml = (string) preg_replace('/^(<\?xml[^>]*\?>)/', '$1'.$documentType, $this->validXml());
 
         self::assertFalse($processor->validate($xml));
@@ -67,48 +67,34 @@ final class ReportXMLProcessorTest extends TestCase
 
     public function testValidateRejectsInvalidSourceIp(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
 
         self::assertFalse($processor->validate($this->validXml('999.999.999.999')));
     }
 
     public function testValidateAcceptsIpv6(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
 
         self::assertTrue($processor->validate($this->validXml('2001:db8::1')));
     }
 
     public function testValidateStripsVendorSpecificElements(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
 
         self::assertTrue($processor->validate($this->validXmlWithExtras()));
     }
 
     public function testDeserializeReturnsFeedback(): void
     {
-        $processor = new ReportXMLProcessor(new TestLogger(), $this->schemaPath(), $this->rfc9990SchemaPath());
+        $processor = new ReportXMLProcessor(new TestLogger());
 
         $feedback = $processor->deserialize($this->validXml());
 
         self::assertSame('example.com', $feedback->getPolicyPublished()->getDomain());
         self::assertSame('org@example.com', $feedback->getReportMetadata()->getEmail());
         self::assertSame(1, $feedback->getRecord()[0]->getRow()->getCount());
-    }
-
-    private function schemaPath(): string
-    {
-        $path = \dirname(__DIR__, 2).'/config/dmarc/rua.xsd';
-
-        return (string) file_get_contents($path);
-    }
-
-    private function rfc9990SchemaPath(): string
-    {
-        $path = \dirname(__DIR__, 2).'/config/dmarc/rfc9990.xsd';
-
-        return (string) file_get_contents($path);
     }
 
     private function validXml(string $sourceIp = '192.0.2.1'): string

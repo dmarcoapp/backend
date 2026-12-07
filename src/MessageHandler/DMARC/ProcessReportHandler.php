@@ -16,13 +16,13 @@ use App\Enum\DMARC\SPFAlign;
 use App\Enum\DMARC\SPFResult;
 use App\Message\DMARC\ProcessReport;
 use App\Repository\DMARC\ReportRepository;
+use App\Service\DMARC\ReportXMLException;
 use App\Service\DMARC\ReportXMLProcessor;
 use App\Service\IpLookup\IpLookupInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
-use Symfony\Component\Serializer\Exception\ExceptionInterface;
 
 #[AsMessageHandler]
 final readonly class ProcessReportHandler
@@ -55,7 +55,7 @@ final readonly class ProcessReportHandler
 
         try {
             $feedbackDTO = $this->reportXMLProcessor->deserialize($rawXml);
-        } catch (ExceptionInterface $e) {
+        } catch (ReportXMLException $e) {
             throw new UnrecoverableMessageHandlingException('Failed to deserialize report XML.', previous: $e);
         }
 

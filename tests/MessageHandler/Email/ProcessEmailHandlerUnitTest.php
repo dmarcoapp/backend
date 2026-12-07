@@ -110,7 +110,7 @@ final class ProcessEmailHandlerUnitTest extends TestCase
             $emailRepository,
             $domainRepository,
             $reportRepository,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $entityManager,
             $messageBus,
             $this->createStub(LoggerInterface::class),
@@ -137,7 +137,7 @@ final class ProcessEmailHandlerUnitTest extends TestCase
             $emailRepository,
             $this->createStub(DomainRepository::class),
             $reportRepository,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $entityManager,
             $this->createStub(MessageBusInterface::class),
             $this->createStub(LoggerInterface::class),
@@ -158,20 +158,6 @@ final class ProcessEmailHandlerUnitTest extends TestCase
         $property = new \ReflectionProperty($entity, 'id');
         $property->setAccessible(true);
         $property->setValue($entity, $id);
-    }
-
-    private function schemaSource(): string
-    {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rua.xsd';
-
-        return (string) file_get_contents($path);
-    }
-
-    private function rfc9990SchemaSource(): string
-    {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rfc9990.xsd';
-
-        return (string) file_get_contents($path);
     }
 
     private function validXml(): string

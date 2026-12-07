@@ -58,8 +58,9 @@ Services in the Docker stack:
 - Signed inbound webhook for a mail gateway, carrying the report XML
 - Report archives unpacked within size and compression ratio limits, and XML
   with a document type refused
-- DMARC aggregate XML validated against `config/dmarc/rua.xsd` (RFC 7489),
-  or `config/dmarc/rfc9990.xsd` when the root is in the RFC 9990 namespace
+- DMARC aggregate reports read under RFC 7489 and RFC 9990, tolerant of the
+  ways reporters stray from the schemas; a record without a readable source IP
+  or count is left out, and the rest of the report is kept
 - Async processing of reports, report records, domains, and source IP data
 - REST API under `/v1`, with OpenAPI documentation at `/v1/doc`
 - An MCP endpoint for AI assistants, off until switched on, with read-only or
@@ -512,8 +513,6 @@ docker compose exec php bash -lc "bin/console make:migration"
 - `compose.prod.yaml`: production image build overrides
 - `.env`: committed defaults
 - `.env.local`: uncommitted local overrides
-- `config/dmarc/rua.xsd`: RFC 7489 DMARC aggregate report XML schema
-- `config/dmarc/rfc9990.xsd`: RFC 9990 DMARC aggregate report XML schema
 - `config/packages/messenger.yaml`: async queue configuration
 - `frankenphp/Caddyfile`: FrankenPHP/Caddy server configuration
 

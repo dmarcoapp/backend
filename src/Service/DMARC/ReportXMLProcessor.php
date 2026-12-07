@@ -4,49 +4,130 @@ declare(strict_types=1);
 
 namespace App\Service\DMARC;
 
+use App\DTO\Input\DMARC\ReportXML\AuthResults;
+use App\DTO\Input\DMARC\ReportXML\DateRange;
+use App\DTO\Input\DMARC\ReportXML\Dkim;
 use App\DTO\Input\DMARC\ReportXML\Feedback;
+use App\DTO\Input\DMARC\ReportXML\Identifiers;
+use App\DTO\Input\DMARC\ReportXML\PolicyEvaluated;
+use App\DTO\Input\DMARC\ReportXML\PolicyPublished;
+use App\DTO\Input\DMARC\ReportXML\Record;
+use App\DTO\Input\DMARC\ReportXML\ReportMetadata;
+use App\DTO\Input\DMARC\ReportXML\Row;
+use App\DTO\Input\DMARC\ReportXML\Spf;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
-use Symfony\Component\PropertyInfo\Extractor\ReflectionExtractor;
-use Symfony\Component\PropertyInfo\PropertyInfoExtractor;
-use Symfony\Component\Serializer\Encoder\XmlEncoder;
-use Symfony\Component\Serializer\Exception\ExceptionInterface;
-use Symfony\Component\Serializer\Normalizer\ArrayDenormalizer;
-use Symfony\Component\Serializer\Normalizer\ObjectNormalizer;
-use Symfony\Component\Serializer\Serializer;
 
+/**
+ * Reads DMARC aggregate reports (RFC 7489 and RFC 9990).
+ *
+ * Reporters stray from the schemas in many small ways: a missing <adkim>,
+ * an empty <auth_results>, elements in another order, vendor elements, an
+ * RFC 9990 report without its namespace, upper-case result words. None of
+ * that changes what the report says, so the reader takes elements by name
+ * wherever they are, ignores what it does not know, and fills in what the
+ * RFCs give a default for. A report is refused only when it is not XML,
+ * declares a document type, or lacks what tells one report from another
+ * (organization, report ID, date range, domain). A record whose source IP
+ * or message count cannot be read is left out, and the rest of the report
+ * is kept.
+ */
 final readonly class ReportXMLProcessor
 {
-    private const string RFC7489_NAMESPACE = 'http://dmarc.org/dmarc-xml/0.1';
-    private const string RFC9990_NAMESPACE = 'urn:ietf:params:xml:ns:dmarc-2.0';
+    /** Report records store the count in a 32-bit column. */
+    private const int MAX_COUNT = 2147483647;
 
     public function __construct(
         private LoggerInterface $logger,
-        #[Autowire(env: 'file:resolve:APP_DMARC_REPORT_XSD_PATH')]
-        private string $schemaSource,
-        #[Autowire(env: 'file:resolve:APP_DMARC_RFC9990_REPORT_XSD_PATH')]
-        private string $rfc9990SchemaSource,
     ) {}
 
     public function validate(string $xmlContent): bool
+    {
+        try {
+            $this->read($xmlContent);
+
+            return true;
+        } catch (ReportXMLException $e) {
+            $this->logger->error('DMARC report XML cannot be read.', [
+                'reason' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * @throws ReportXMLException
+     */
+    public function deserialize(string $xmlContent): Feedback
+    {
+        return $this->read($xmlContent);
+    }
+
+    /**
+     * @throws ReportXMLException
+     */
+    private function read(string $xmlContent): Feedback
+    {
+        $root = $this->load($xmlContent)->documentElement;
+        if (!$root instanceof \DOMElement || 'feedback' !== $root->localName) {
+            throw new ReportXMLException('The root element is not <feedback>.');
+        }
+
+        $metadata = $this->readMetadata($this->child($root, 'report_metadata')
+            ?? throw new ReportXMLException('The report has no <report_metadata>.'));
+        $policy = $this->readPolicyPublished($this->child($root, 'policy_published')
+            ?? throw new ReportXMLException('The report has no <policy_published>.'));
+
+        $records = [];
+        $skipped = 0;
+        foreach ($this->children($root, 'record') as $recordElement) {
+            $record = $this->readRecord($recordElement, $policy->getDomain());
+            if (null === $record) {
+                ++$skipped;
+
+                continue;
+            }
+            $records[] = $record;
+        }
+
+        if ([] === $records) {
+            throw new ReportXMLException(0 === $skipped
+                ? 'The report has no records.'
+                : 'None of the report\'s records has a readable source IP and count.');
+        }
+
+        if ($skipped > 0) {
+            $this->logger->warning('Records without a readable source IP or count were left out of a report.', [
+                'reportId' => $metadata->getReportId(),
+                'skipped' => $skipped,
+            ]);
+        }
+
+        return new Feedback(
+            report_metadata: $metadata,
+            policy_published: $policy,
+            record: $records,
+        );
+    }
+
+    /**
+     * @throws ReportXMLException
+     */
+    private function load(string $xmlContent): \DOMDocument
     {
         // A report has no use for a document type, and one is how entity
         // expansion and external entities get in, so it ends the check before
         // any parser sees the document.
         if (1 === preg_match('/<!\s*(DOCTYPE|ENTITY)/i', $xmlContent)) {
-            $this->logger->error('Report XML declares a document type.');
-
-            return false;
+            throw new ReportXMLException('The report declares a document type.');
         }
 
         $prevInternalErrors = libxml_use_internal_errors(true);
         $prevEntityLoader = libxml_get_external_entity_loader();
-        libxml_clear_errors();
-
         try {
-            // Disable external entity loading (XSD + XXE)
-            $entityLoaderSet = libxml_set_external_entity_loader(fn () => null);
+            if (!libxml_set_external_entity_loader(static fn () => null)) {
+                throw new \LogicException('Could not switch off external entity loading.');
+            }
 
             $dom = new \DOMDocument();
             $dom->resolveExternals = false;
@@ -54,243 +135,196 @@ final readonly class ReportXMLProcessor
             $dom->recover = false;
             $dom->preserveWhiteSpace = false;
 
-            if (false === $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_COMPACT) || null !== $dom->doctype) {
-                return false;
+            if ('' === trim($xmlContent) || false === $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_COMPACT)) {
+                throw new ReportXMLException('The report is not well-formed XML.');
+            }
+            if (null !== $dom->doctype) {
+                throw new ReportXMLException('The report declares a document type.');
             }
 
-            // 1. Namespace normalization.
-            $root = $dom->documentElement;
-
-            if (null === $root->namespaceURI) {
-                $newRoot = $dom->createElementNS(
-                    self::RFC7489_NAMESPACE,
-                    $root->nodeName
-                );
-
-                while ($root->firstChild) {
-                    $newRoot->appendChild($root->firstChild);
-                }
-
-                $dom->replaceChild($newRoot, $root);
-            }
-
-            // 2. Delete known invalid / vendor-specific elements.
-            $xpath = new \DOMXPath($dom);
-
-            $invalidElements = [
-                // <feedback><version>
-                '/*[local-name()="feedback"]/*[local-name()="version"]',
-
-                // <policy_published><fo>
-                '/*[local-name()="feedback"]/*[local-name()="policy_published"]/*[local-name()="fo"]',
-
-                // <identifiers><envelope_from>
-                '//*[local-name()="identifiers"]/*[local-name()="envelope_from"]',
-
-                // <auth_results><spf><scope> (vendor extra)
-                '//*[local-name()="spf"]/*[local-name()="scope"]',
-            ];
-
-            foreach ($invalidElements as $query) {
-                $nodes = $xpath->query($query) ?: [];
-
-                foreach ($nodes as $node) {
-                    if (null !== $node->parentNode) {
-                        $node->parentNode->removeChild($node);
-                    }
-                }
-            }
-
-            // 3. Put DKIM results before SPF results, as the schema expects.
-            $this->moveDkimBeforeSpf($xpath);
-
-            // RFC 9990 reports declare their own namespace; everything else
-            // is checked against RFC 7489.
-            $isRfc9990 = self::RFC9990_NAMESPACE === $dom->documentElement->namespaceURI;
-
-            // 4. Absorb RFC 7489 habits that the RFC 9990 schema rejects.
-            if ($isRfc9990) {
-                $this->absorbRfc7489Habits($dom, $xpath);
-            }
-
-            // 5. Schema validation
-            $schemaSource = $isRfc9990 ? $this->rfc9990SchemaSource : $this->schemaSource;
-
-            if (!$dom->schemaValidateSource($schemaSource)) {
-                $this->logger->error(
-                    'XML schema validation failed.',
-                    array_map(
-                        fn (\LibXMLError $error) => trim($error->message),
-                        libxml_get_errors()
-                    )
-                );
-
-                libxml_clear_errors();
-
-                return false;
-            }
-
-            // 6. Validate source_ip values (IPv4 / IPv6)
-            if (!$this->validateSourceIps($dom)) {
-                return false;
-            }
-
-            libxml_clear_errors();
-            unset($entityLoaderSet);
-
-            return true;
+            return $dom;
         } finally {
+            libxml_clear_errors();
             libxml_use_internal_errors($prevInternalErrors);
             libxml_set_external_entity_loader($prevEntityLoader);
         }
     }
 
     /**
-     * @throws ExceptionInterface
+     * @throws ReportXMLException
      */
-    public function deserialize(string $xmlContent): Feedback
+    private function readMetadata(\DOMElement $metadata): ReportMetadata
     {
-        $prevEntityLoader = libxml_get_external_entity_loader();
-        $entityLoaderSet = libxml_set_external_entity_loader(fn () => null);
-
-        try {
-            $phpDocExtractor = new PhpDocExtractor();
-            $reflectionExtractor = new ReflectionExtractor();
-            $propertyInfo = new PropertyInfoExtractor(
-                typeExtractors: [$phpDocExtractor, $reflectionExtractor]
-            );
-
-            $normalizers = [
-                new ArrayDenormalizer(),
-                new ObjectNormalizer(propertyTypeExtractor: $propertyInfo),
-            ];
-
-            $encoders = [new XmlEncoder()];
-
-            $serializer = new Serializer($normalizers, $encoders);
-
-            return $serializer->denormalize(
-                data: $this->withoutAttributes($serializer->decode($xmlContent, 'xml')),
-                type: Feedback::class,
-                format: 'xml',
-            );
-        } finally {
-            unset($entityLoaderSet);
-            libxml_set_external_entity_loader($prevEntityLoader);
+        $dateRange = $this->child($metadata, 'date_range');
+        $begin = $this->integer($this->text($dateRange, 'begin'));
+        $end = $this->integer($this->text($dateRange, 'end'));
+        if (null === $begin || null === $end) {
+            throw new ReportXMLException('The report has no readable <date_range>.');
         }
+
+        // Some reporters leave <org_name> empty; the domain of their address
+        // names them as well, and the same way in every copy of the report.
+        $email = $this->text($metadata, 'email') ?? '';
+        $emailDomain = str_contains($email, '@') ? strtolower(substr($email, strrpos($email, '@') + 1)) : '';
+
+        return new ReportMetadata(
+            org_name: $this->text($metadata, 'org_name')
+                ?? ('' !== $emailDomain ? $emailDomain : throw new ReportXMLException('The report has no <org_name>.')),
+            email: $email,
+            extra_contact_info: $this->text($metadata, 'extra_contact_info'),
+            report_id: $this->text($metadata, 'report_id')
+                ?? throw new ReportXMLException('The report has no <report_id>.'),
+            date_range: new DateRange(begin: $begin, end: $end),
+        );
     }
 
     /**
-     * The XML decoder keeps attributes as "@name" keys and puts the text of
-     * an element with attributes under "#". The DTOs read no attributes, so
-     * drop them. Otherwise an RFC 9990 <extra_contact_info lang="en"> would
-     * decode to an array instead of a string.
+     * @throws ReportXMLException
      */
-    private function withoutAttributes(mixed $data): mixed
+    private function readPolicyPublished(\DOMElement $policy): PolicyPublished
     {
-        if (!\is_array($data)) {
-            return $data;
+        return new PolicyPublished(
+            domain: $this->text($policy, 'domain')
+                ?? throw new ReportXMLException('The report has no policy <domain>.'),
+            adkim: $this->word($policy, 'adkim'),
+            aspf: $this->word($policy, 'aspf'),
+            p: $this->word($policy, 'p'),
+            sp: $this->word($policy, 'sp'),
+            pct: $this->integer($this->text($policy, 'pct')),
+            np: $this->word($policy, 'np'),
+        );
+    }
+
+    private function readRecord(\DOMElement $record, string $policyDomain): ?Record
+    {
+        $row = $this->child($record, 'row');
+        $sourceIp = $this->sourceIp($this->text($row, 'source_ip'));
+        $count = $this->integer($this->text($row, 'count'));
+        if (null === $row || null === $sourceIp || null === $count || $count > self::MAX_COUNT) {
+            return null;
         }
 
-        $result = [];
+        // A record without its evaluation counts as not aligned and not acted on.
+        $evaluated = $this->child($row, 'policy_evaluated');
+        $policyEvaluated = new PolicyEvaluated(
+            disposition: $this->word($evaluated, 'disposition') ?? 'none',
+            dkim: $this->word($evaluated, 'dkim') ?? 'fail',
+            spf: $this->word($evaluated, 'spf') ?? 'fail',
+        );
 
-        foreach ($data as $key => $value) {
-            if (!\is_string($key) || !str_starts_with($key, '@')) {
-                $result[$key] = $this->withoutAttributes($value);
+        // Some reporters call the element <identities>.
+        $identifiers = $this->child($record, 'identifiers') ?? $this->child($record, 'identities');
+
+        $authResults = $this->child($record, 'auth_results');
+        $dkim = [];
+        foreach ($this->children($authResults, 'dkim') as $element) {
+            $domain = $this->text($element, 'domain');
+            if (null !== $domain) {
+                $dkim[] = new Dkim(
+                    domain: $domain,
+                    result: $this->word($element, 'result') ?? 'none',
+                    selector: $this->text($element, 'selector'),
+                );
+            }
+        }
+        $spf = [];
+        foreach ($this->children($authResults, 'spf') as $element) {
+            $domain = $this->text($element, 'domain');
+            if (null !== $domain) {
+                $spf[] = new Spf(
+                    domain: $domain,
+                    result: $this->spfResult($this->word($element, 'result')),
+                );
             }
         }
 
-        return ['#'] === array_keys($result) ? $result['#'] : $result;
+        return new Record(
+            row: new Row(source_ip: $sourceIp, count: $count, policy_evaluated: $policyEvaluated),
+            identifiers: new Identifiers(header_from: $this->text($identifiers, 'header_from') ?? $policyDomain),
+            auth_results: new AuthResults(dkim: $dkim, spf: $spf),
+        );
     }
 
     /**
-     * Some reporters write <spf> before <dkim> inside <auth_results>. The
-     * schema wants every <dkim> first, so move them ahead of the first <spf>
-     * and keep their own order. Nothing else is touched, so an <auth_results>
-     * without <spf> or with unknown elements still fails validation.
+     * RFC 7489 notes that SPF's TempError is commonly reported as "unknown"
+     * and PermError as "error".
      */
-    private function moveDkimBeforeSpf(\DOMXPath $xpath): void
+    private function spfResult(?string $result): string
     {
-        $authResults = $xpath->query('//*[local-name()="auth_results"]') ?: [];
+        return match ($result) {
+            null => 'none',
+            'unknown' => 'temperror',
+            'error' => 'permerror',
+            default => $result,
+        };
+    }
 
-        foreach ($authResults as $authResult) {
-            if (!$authResult instanceof \DOMElement) {
-                continue;
-            }
-
-            $firstSpf = ($xpath->query('*[local-name()="spf"][1]', $authResult) ?: null)?->item(0);
-
-            if (!$firstSpf instanceof \DOMElement) {
-                continue;
-            }
-
-            $lateDkims = $xpath->query(
-                '*[local-name()="spf"][1]/following-sibling::*[local-name()="dkim"]',
-                $authResult
-            ) ?: [];
-
-            foreach ($lateDkims as $dkim) {
-                if ($dkim instanceof \DOMElement) {
-                    $authResult->insertBefore($dkim, $firstSpf);
-                }
-            }
+    private function sourceIp(?string $value): ?string
+    {
+        if (null === $value) {
+            return null;
         }
+
+        // An IPv6 zone ID ("fe80::1%eth0") names the reporter's interface,
+        // not the sender.
+        $ip = explode('%', $value, 2)[0];
+
+        return false === filter_var($ip, FILTER_VALIDATE_IP) ? null : $ip;
+    }
+
+    private function integer(?string $value): ?int
+    {
+        if (null === $value || 1 !== preg_match('/^\+?(\d{1,18})(?:\.0*)?$/', $value, $matches)) {
+            return null;
+        }
+
+        return (int) $matches[1];
     }
 
     /**
-     * Reporters that move to RFC 9990 may keep RFC 7489 habits: a <pct> in
-     * <policy_published>, or a DKIM result without a <selector>. Drop the
-     * <pct> and give such a DKIM result an empty <selector>, so the report
-     * is not lost. Anything else, such as two <spf> results in one
-     * <auth_results>, still fails validation.
+     * The lower-cased text of a child, for the RFCs' result and policy words.
      */
-    private function absorbRfc7489Habits(\DOMDocument $dom, \DOMXPath $xpath): void
+    private function word(?\DOMElement $parent, string $name): ?string
     {
-        $pcts = $xpath->query(
-            '/*[local-name()="feedback"]/*[local-name()="policy_published"]/*[local-name()="pct"]'
-        ) ?: [];
+        $text = $this->text($parent, $name);
 
-        foreach ($pcts as $pct) {
-            if ($pct instanceof \DOMElement) {
-                $pct->parentNode?->removeChild($pct);
-            }
-        }
-
-        $dkimsWithoutSelector = $xpath->query(
-            '//*[local-name()="auth_results"]/*[local-name()="dkim"][not(*[local-name()="selector"])]'
-        ) ?: [];
-
-        foreach ($dkimsWithoutSelector as $dkim) {
-            if ($dkim instanceof \DOMElement) {
-                $dkim->appendChild($dom->createElementNS(self::RFC9990_NAMESPACE, 'selector'));
-            }
-        }
+        return null === $text ? null : strtolower($text);
     }
 
-    private function validateSourceIps(\DOMDocument $dom): bool
+    /**
+     * The trimmed text of the first child with this name, null when it is
+     * missing or empty.
+     */
+    private function text(?\DOMElement $parent, string $name): ?string
     {
-        $xpath = new \DOMXPath($dom);
+        $text = trim($this->child($parent, $name)?->textContent ?? '');
 
-        $nodes = $xpath->query('//*[local-name()="source_ip"]') ?: [];
+        return '' === $text ? null : $text;
+    }
 
-        foreach ($nodes as $node) {
-            /**
-             * @psalm-suppress UndefinedPropertyFetch
-             */
-            $ip = trim($node->textContent);
+    private function child(?\DOMElement $parent, string $name): ?\DOMElement
+    {
+        return $this->children($parent, $name)[0] ?? null;
+    }
 
-            if (
-                false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-                && false === filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)
-            ) {
-                $this->logger->error('Invalid source_ip value', [
-                    'value' => $ip,
-                ]);
+    /**
+     * Child elements by local name, so a namespace, or none, reads the same.
+     *
+     * @return list<\DOMElement>
+     */
+    private function children(?\DOMElement $parent, string $name): array
+    {
+        if (null === $parent) {
+            return [];
+        }
 
-                return false;
+        $children = [];
+        foreach ($parent->childNodes as $node) {
+            if ($node instanceof \DOMElement && $name === $node->localName) {
+                $children[] = $node;
             }
         }
 
-        return true;
+        return $children;
     }
 }

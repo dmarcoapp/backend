@@ -71,7 +71,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $ipLookup,
             $this->createStub(LoggerInterface::class)
         );
@@ -117,7 +117,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class),
         );
@@ -137,7 +137,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -156,7 +156,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -174,7 +174,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -191,7 +191,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -218,7 +218,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $ipLookup,
             $logger
         );
@@ -256,7 +256,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -282,7 +282,7 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );
@@ -390,7 +390,7 @@ XML));
         return new ProcessReportHandler(
             self::getContainer()->get(ReportRepository::class),
             $this->entityManager,
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->createStub(IpLookupInterface::class),
             $this->createStub(LoggerInterface::class)
         );

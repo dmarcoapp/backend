@@ -18,14 +18,14 @@ final class ReportXMLProcessorTest extends TestCase
 {
     public function testValidateRejectsInvalidXml(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         self::assertFalse($processor->validate('<feedback>'));
     }
 
     public function testValidateRejectsInvalidSourceIp(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         $invalidXml = $this->validXml('999.999.999.999');
 
@@ -34,7 +34,7 @@ final class ReportXMLProcessorTest extends TestCase
 
     public function testValidateAcceptsXmlWithoutNamespaceAndVendorSpecificNodes(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         self::assertTrue($processor->validate($this->validXmlWithVendorExtras()));
     }
@@ -44,7 +44,7 @@ final class ReportXMLProcessorTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::never())->method('error');
 
-        $processor = new ReportXMLProcessor($logger, $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor($logger);
 
         self::assertTrue($processor->validate($this->xmlWithAuthResults(<<<'XML'
 <spf>
@@ -61,7 +61,7 @@ XML)));
 
     public function testValidateAcceptsDkimResultsSpreadAroundSpf(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         self::assertTrue($processor->validate($this->xmlWithAuthResults(<<<'XML'
 <dkim>
@@ -83,11 +83,11 @@ XML)));
 XML)));
     }
 
-    public function testValidateStillRejectsAuthResultsWithoutSpf(): void
+    public function testValidateAcceptsAuthResultsWithoutSpf(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
-        self::assertFalse($processor->validate($this->xmlWithAuthResults(<<<'XML'
+        self::assertTrue($processor->validate($this->xmlWithAuthResults(<<<'XML'
 <dkim>
   <domain>example.com</domain>
   <result>pass</result>
@@ -95,11 +95,11 @@ XML)));
 XML)));
     }
 
-    public function testValidateStillRejectsUnknownElementInAuthResults(): void
+    public function testValidateIgnoresUnknownElementInAuthResults(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
-        self::assertFalse($processor->validate($this->xmlWithAuthResults(<<<'XML'
+        self::assertTrue($processor->validate($this->xmlWithAuthResults(<<<'XML'
 <spf>
   <domain>example.com</domain>
   <result>pass</result>
@@ -116,7 +116,7 @@ XML)));
 
     public function testDeserializeSpfBeforeDkimMatchesCorrectOrder(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         $spfFirst = $this->xmlWithAuthResults(<<<'XML'
 <spf>
@@ -138,7 +138,7 @@ XML);
 
     public function testDeserializeReturnsFeedbackDto(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
         $feedback = $processor->deserialize($this->validXml());
 
         self::assertSame('Example', $feedback->getReportMetadata()->getOrgName());
@@ -147,13 +147,13 @@ XML);
         self::assertSame('192.0.2.1', $feedback->getRecord()[0]->getRow()->getSourceIp());
     }
 
-    public function testValidateReturnsFalseAndLogsWhenSchemaValidationFails(): void
+    public function testValidateReturnsFalseAndLogsWhenTheReportLacksItsMetadata(): void
     {
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects(self::once())->method('error')->with('XML schema validation failed.', self::isArray());
+        $logger->expects(self::once())->method('error')->with('DMARC report XML cannot be read.', ['reason' => 'The report has no <report_metadata>.']);
 
-        $processor = new ReportXMLProcessor($logger, $this->schemaSource(), $this->rfc9990SchemaSource());
-        $invalidBySchema = <<<'XML'
+        $processor = new ReportXMLProcessor($logger);
+        $withoutMetadata = <<<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <feedback>
   <policy_published>
@@ -167,7 +167,7 @@ XML);
 </feedback>
 XML;
 
-        self::assertFalse($processor->validate($invalidBySchema));
+        self::assertFalse($processor->validate($withoutMetadata));
     }
 
     public function testValidateAcceptsRfc9990Report(): void
@@ -175,14 +175,14 @@ XML;
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::never())->method('error');
 
-        $processor = new ReportXMLProcessor($logger, $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor($logger);
 
         self::assertTrue($processor->validate($this->rfc9990Xml()));
     }
 
     public function testValidateAcceptsRfc9990RecordWithoutSpf(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         self::assertTrue($processor->validate($this->rfc9990Xml(<<<'XML'
 <dkim>
@@ -195,7 +195,7 @@ XML)));
 
     public function testValidateAcceptsRfc9990SpfBeforeDkim(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         self::assertTrue($processor->validate($this->rfc9990Xml(<<<'XML'
 <spf>
@@ -210,11 +210,11 @@ XML)));
 XML)));
     }
 
-    public function testValidateRejectsRfc9990ReportWithTwoSpfResults(): void
+    public function testValidateAcceptsRfc9990ReportWithTwoSpfResults(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
-        self::assertFalse($processor->validate($this->rfc9990Xml(<<<'XML'
+        self::assertTrue($processor->validate($this->rfc9990Xml(<<<'XML'
 <spf>
   <domain>example.com</domain>
   <result>pass</result>
@@ -231,7 +231,7 @@ XML)));
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::never())->method('error');
 
-        $processor = new ReportXMLProcessor($logger, $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor($logger);
         $xml = $this->rfc9990Xml(<<<'XML'
 <dkim>
   <domain>example.com</domain>
@@ -257,25 +257,25 @@ XML);
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::never())->method('error');
 
-        $processor = new ReportXMLProcessor($logger, $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor($logger);
 
         $withPct = str_replace('<np>none</np>', '<np>none</np><pct>100</pct>', $this->rfc9990Xml());
 
         self::assertTrue($processor->validate($withPct));
     }
 
-    public function testValidateStillRejectsUnknownElementInRfc9990PolicyPublished(): void
+    public function testValidateIgnoresUnknownElementInRfc9990PolicyPublished(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         $withRf = str_replace('<np>none</np>', '<np>none</np><rf>afrf</rf>', $this->rfc9990Xml());
 
-        self::assertFalse($processor->validate($withRf));
+        self::assertTrue($processor->validate($withRf));
     }
 
     public function testDeserializeRfc9990Report(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
         $feedback = $processor->deserialize($this->rfc9990Xml());
 
         $metadata = $feedback->getReportMetadata();
@@ -310,7 +310,7 @@ XML);
 
     public function testDeserializeRfc9990RecordWithoutSpf(): void
     {
-        $processor = new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource());
+        $processor = new ReportXMLProcessor(new NullLogger());
 
         $feedback = $processor->deserialize($this->rfc9990Xml(<<<'XML'
 <dkim>
@@ -323,18 +323,181 @@ XML));
         self::assertSame([], $feedback->getRecord()[0]->getAuthResults()->getSpf());
     }
 
-    private function schemaSource(): string
+    public function testReadsAnEmptyAuthResults(): void
     {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rua.xsd';
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = $this->xmlWithAuthResults('');
 
-        return (string) file_get_contents($path);
+        self::assertTrue($processor->validate($xml));
+        $authResults = $processor->deserialize($xml)->getRecord()[0]->getAuthResults();
+        self::assertSame([], $authResults->getDkim());
+        self::assertSame([], $authResults->getSpf());
     }
 
-    private function rfc9990SchemaSource(): string
+    public function testReadsAPolicyWithoutAlignmentModesOrPct(): void
     {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rfc9990.xsd';
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(['<adkim>r</adkim>', '<aspf>r</aspf>', '<pct>100</pct>'], '', $this->validXml());
 
-        return (string) file_get_contents($path);
+        self::assertTrue($processor->validate($xml));
+        $policy = $processor->deserialize($xml)->getPolicyPublished();
+        self::assertNull($policy->getAdkim());
+        self::assertNull($policy->getAspf());
+        self::assertNull($policy->getPct());
+        self::assertSame('none', $policy->getP());
+    }
+
+    public function testReadsMetadataInAnyOrder(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = (string) preg_replace(
+            '#<report_metadata>.*?</report_metadata>#s',
+            '<report_metadata><report_id>first</report_id><date_range><end>1700086400</end><begin>1700000000</begin></date_range><org_name>Example</org_name></report_metadata>',
+            $this->validXml(),
+        );
+
+        self::assertTrue($processor->validate($xml));
+        $metadata = $processor->deserialize($xml)->getReportMetadata();
+        self::assertSame('first', $metadata->getReportId());
+        self::assertSame('Example', $metadata->getOrgName());
+    }
+
+    public function testNamesAReporterWithAnEmptyOrgNameByItsAddress(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(
+            ['<org_name>Example</org_name>', '<email>org@example.com</email>'],
+            ['<org_name></org_name>', '<email>dmarc@Reports.Example.net</email>'],
+            $this->validXml(),
+        );
+
+        self::assertSame('reports.example.net', $processor->deserialize($xml)->getReportMetadata()->getOrgName());
+    }
+
+    public function testReadsAnEmptyPolicyOverrideReason(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace('<spf>fail</spf>', '<spf>fail</spf><reason><type></type><comment></comment></reason>', $this->validXml());
+
+        self::assertTrue($processor->validate($xml));
+    }
+
+    public function testReadsAnRfc9990ReportWithoutItsNamespace(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace('<feedback xmlns="urn:ietf:params:xml:ns:dmarc-2.0">', '<feedback>', $this->rfc9990Xml());
+
+        self::assertTrue($processor->validate($xml));
+        $feedback = $processor->deserialize($xml);
+        self::assertSame('none', $feedback->getPolicyPublished()->getNp());
+        self::assertSame('pass', $feedback->getRecord()[0]->getRow()->getPolicyEvaluated()->getDisposition());
+    }
+
+    public function testLowerCasesResultAndPolicyWords(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(
+            ['<p>none</p>', '<disposition>none</disposition>', '<dkim>fail</dkim>', '<result>pass</result>'],
+            ['<p>Reject</p>', '<disposition>Quarantine</disposition>', '<dkim>PASS</dkim>', '<result>Pass</result>'],
+            $this->validXml(),
+        );
+
+        $feedback = $processor->deserialize($xml);
+        $record = $feedback->getRecord()[0];
+        self::assertSame('reject', $feedback->getPolicyPublished()->getP());
+        self::assertSame('quarantine', $record->getRow()->getPolicyEvaluated()->getDisposition());
+        self::assertSame('pass', $record->getRow()->getPolicyEvaluated()->getDkim());
+        self::assertSame('pass', ($record->getAuthResults()->getDkim() ?? [])[0]->getResult());
+    }
+
+    public function testReadsTheOldNamesOfSpfErrors(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $spf = $processor->deserialize($this->xmlWithAuthResults(<<<'XML'
+<spf>
+  <domain>example.com</domain>
+  <result>unknown</result>
+</spf>
+<spf>
+  <domain>example.com</domain>
+  <result>error</result>
+</spf>
+XML))->getRecord()[0]->getAuthResults()->getSpf();
+
+        self::assertSame('temperror', $spf[0]->getResult());
+        self::assertSame('permerror', $spf[1]->getResult());
+    }
+
+    public function testFillsInWhatARecordLeavesOut(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = (string) preg_replace(
+            ['#<policy_evaluated>.*?</policy_evaluated>#s', '#<identifiers>.*?</identifiers>#s'],
+            ['', '<identities><header_from>mail.example.com</header_from></identities>'],
+            $this->validXml(),
+        );
+
+        $record = $processor->deserialize($xml)->getRecord()[0];
+        self::assertSame('none', $record->getRow()->getPolicyEvaluated()->getDisposition());
+        self::assertSame('fail', $record->getRow()->getPolicyEvaluated()->getDkim());
+        self::assertSame('fail', $record->getRow()->getPolicyEvaluated()->getSpf());
+        self::assertSame('mail.example.com', $record->getIdentifiers()->getHeaderFrom());
+
+        $withoutIdentifiers = (string) preg_replace('#<identifiers>.*?</identifiers>#s', '', $this->validXml());
+        self::assertSame('example.com', $processor->deserialize($withoutIdentifiers)->getRecord()[0]->getIdentifiers()->getHeaderFrom());
+    }
+
+    public function testLeavesOutARecordWithAnUnreadableSourceIpAndKeepsTheRest(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::atLeastOnce())->method('warning');
+        $logger->expects(self::never())->method('error');
+        $processor = new ReportXMLProcessor($logger);
+
+        $valid = $this->validXml();
+        preg_match('#<record>.*</record>#s', $valid, $matches);
+        $xml = str_replace($matches[0], str_replace('192.0.2.1', 'not-an-ip', $matches[0]).$matches[0], $valid);
+
+        self::assertTrue($processor->validate($xml));
+        $records = $processor->deserialize($xml)->getRecord();
+        self::assertCount(1, $records);
+        self::assertSame('192.0.2.1', $records[0]->getRow()->getSourceIp());
+    }
+
+    public function testDropsTheZoneOfAnIpv6SourceIp(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+
+        self::assertSame(
+            'fe80::1',
+            $processor->deserialize($this->validXml('fe80::1%eth0'))->getRecord()[0]->getRow()->getSourceIp(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unreadableReportProvider(): iterable
+    {
+        yield 'no report ID' => ['<report_id>test-report</report_id>', ''];
+        yield 'no organization or address' => ['<org_name>Example</org_name>
+    <email>org@example.com</email>', '<org_name> </org_name>'];
+        yield 'no date range' => ['<begin>1700000000</begin>', ''];
+        yield 'no policy domain' => ['<domain>example.com</domain>', ''];
+        yield 'another root' => ['<feedback>', '<report>'];
+        yield 'negative count' => ['<count>1</count>', '<count>-1</count>'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableReportProvider')]
+    public function testRefusesAReportWithoutWhatIdentifiesIt(string $search, string $replace): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace($search, $replace, $this->validXml());
+        if ('<report>' === $replace) {
+            $xml = str_replace('</feedback>', '</report>', $xml);
+        }
+
+        self::assertFalse($processor->validate($xml));
     }
 
     private function validXml(string $sourceIp = '192.0.2.1'): string

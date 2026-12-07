@@ -14,6 +14,7 @@ use App\Message\Email\ProcessEmail;
 use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\Email\EmailRepository;
+use App\Service\DMARC\ReportXMLException;
 use App\Service\DMARC\ReportXMLProcessor;
 use App\Service\User\BlocklistMatcher;
 use Doctrine\DBAL\Connection;
@@ -22,7 +23,6 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Serializer\Exception\ExceptionInterface;
 use Symfony\Component\String\ByteString;
 
 #[AsMessageHandler]
@@ -102,7 +102,7 @@ final readonly class ProcessEmailHandler
 
         try {
             $feedback = $this->reportXMLProcessor->deserialize($xmlContent);
-        } catch (ExceptionInterface $e) {
+        } catch (ReportXMLException $e) {
             throw new UnrecoverableMessageHandlingException('Failed to deserialize report XML.', previous: $e);
         }
 

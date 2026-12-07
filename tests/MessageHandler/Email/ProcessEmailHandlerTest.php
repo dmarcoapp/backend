@@ -294,7 +294,7 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
             $emailRepository,
             self::getContainer()->get(DomainRepository::class),
             self::getContainer()->get(ReportRepository::class),
-            new ReportXMLProcessor(new NullLogger(), $this->schemaSource(), $this->rfc9990SchemaSource()),
+            new ReportXMLProcessor(new NullLogger()),
             $this->entityManager,
             $messageBus,
             $logger,
@@ -316,20 +316,6 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
         ;
 
         return $email;
-    }
-
-    private function schemaSource(): string
-    {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rua.xsd';
-
-        return (string) file_get_contents($path);
-    }
-
-    private function rfc9990SchemaSource(): string
-    {
-        $path = \dirname(__DIR__, 3).'/config/dmarc/rfc9990.xsd';
-
-        return (string) file_get_contents($path);
     }
 
     private function validXml(string $sourceIp = '192.0.2.1', string $domain = 'example.com', string $reportId = 'test-report'): string
