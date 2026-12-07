@@ -28,6 +28,15 @@ security:
             pattern: ^/v1/intake
             security: false
 
+        # AI assistants sign in to the MCP endpoint with an MCP token or an
+        # OAuth access token, which only open this endpoint. The controller
+        # checks them. OAuth clients register, get tokens and read metadata
+        # without a person, so those endpoints are public too. Allowing an app
+        # is not: that is the dashboard's, behind the signed-in API.
+        mcp:
+            pattern: ^/(v1/mcp$|v1/oauth/(register|token)$|\.well-known/oauth-)
+            security: false
+
         api:
             provider: app_user_provider
             stateless: true
@@ -43,6 +52,9 @@ security:
         - { path: ^/v1/auth/token_refresh, roles: PUBLIC_ACCESS }
         - { path: ^/v1/webhook,            roles: PUBLIC_ACCESS }
         - { path: ^/v1/intake,             roles: PUBLIC_ACCESS }
+        - { path: ^/v1/mcp$,               roles: PUBLIC_ACCESS }
+        - { path: '^/v1/oauth/(register|token)$', roles: PUBLIC_ACCESS }
+        - { path: ^/\.well-known/oauth-,  roles: PUBLIC_ACCESS }
         - { path: ^/v1/doc,                roles: PUBLIC_ACCESS }
         - { path: ^/v1,                    roles: IS_AUTHENTICATED_FULLY }
 

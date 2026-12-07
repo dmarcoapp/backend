@@ -29,10 +29,6 @@ use Symfonycasts\MicroMapper\MicroMapperInterface;
 #[IsGranted('ROLE_USER')]
 final class DomainController extends AbstractController
 {
-    // A check on demand waits this long after the domain's last check,
-    // whether that one came from the schedule or from a click.
-    public const int CHECK_COOLDOWN_SECONDS = 60;
-
     public function __construct(
         private readonly MicroMapperInterface $microMapper,
         private readonly DomainRepository $repository,
@@ -116,12 +112,9 @@ final class DomainController extends AbstractController
     public function check(
         Domain $domain,
     ): JsonResponse {
-        $lastChecked = $domain->getLastChecked();
-        if (null !== $lastChecked) {
-            $wait = $lastChecked->getTimestamp() + self::CHECK_COOLDOWN_SECONDS - time();
-            if ($wait > 0) {
-                throw new TooManyRequestsHttpException($wait);
-            }
+        $wait = $domain->secondsUntilNextCheck();
+        if ($wait > 0) {
+            throw new TooManyRequestsHttpException($wait);
         }
 
         ($this->processDomain)(new ProcessDomain((string) $domain->getId()));

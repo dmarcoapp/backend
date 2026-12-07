@@ -10,6 +10,27 @@ framework:
             limit: 1200
             interval: '1 hour'
             cache_pool: logged_in_api_rate_limiter_pool
+        # Requests to the MCP endpoint, per client address, counted before
+        # the token is checked. One question can take an assistant a dozen
+        # tool calls.
+        mcp:
+            policy: 'sliding_window'
+            limit: 600
+            interval: '1 hour'
+            cache_pool: mcp_rate_limiter_pool
+        # Registering an app is open to anyone, as MCP clients expect, so one
+        # address (an IPv6 /64) gets 20 an hour, and everyone together 100. A
+        # client registers once per connection.
+        oauth_registration:
+            policy: 'sliding_window'
+            limit: 20
+            interval: '1 hour'
+            cache_pool: oauth_registration_rate_limiter_pool
+        oauth_registration_total:
+            policy: 'sliding_window'
+            limit: 100
+            interval: '1 hour'
+            cache_pool: oauth_registration_rate_limiter_pool
         # A wrong two-factor code is not an authentication failure, so login
         # throttling never sees it and the six digits would be free to guess.
         # Report uploads with an API key, per client address, counted before

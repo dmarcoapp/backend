@@ -62,6 +62,8 @@ Services in the Docker stack:
   or `config/dmarc/rfc9990.xsd` when the root is in the RFC 9990 namespace
 - Async processing of reports, report records, domains, and source IP data
 - REST API under `/v1`, with OpenAPI documentation at `/v1/doc`
+- An MCP endpoint for AI assistants, off until switched on, with read-only or
+  read-and-change access by MCP token or OAuth 2.1
 - One operator account, created from the command line, with login, refresh
   tokens, and logout
 - Optional two-factor authentication with an authenticator app
@@ -265,6 +267,53 @@ Message handling:
 once its `WEBHOOK_URL` points to this endpoint and both sides have the same
 secret. Until `APP_ENCRYPTION_KEY`
 is set, the secret is `APP_INBOUND_REPORT_EMAIL_WEBHOOK_SECRET`.
+
+## MCP endpoint
+
+AI assistants reach the reports through the Model Context Protocol, over
+Streamable HTTP, at `/v1/mcp`. It is off until `mcpEnabled` is switched on
+through `/v1/platform/settings`, which the dashboard's Platform page does under
+AI Access. While it is off, the endpoint, the OAuth endpoints, and their
+metadata answer `404`.
+
+Every caller has one of two kinds of access. Read only gives the tools that
+read domains, reports, senders, report intake, and the blocklist. Read and
+change adds `check_domain`, `poll_mailbox`, `add_blocklist_entry`, and
+`remove_blocklist_entry`. No tool deletes reports or changes settings.
+
+An assistant signs in in one of two ways:
+
+- An MCP token, `dmarco_mcp_...`, as a Bearer token. Tokens are made and
+  revoked on the Platform page, or with `bin/console app:mcp:token:create`.
+  Only a hash of each is kept.
+- OAuth 2.1, which claude.ai uses for custom connectors. A request without a
+  valid token gets `401`, and its `WWW-Authenticate` header points to the
+  protected resource metadata (RFC 9728), at
+  `/.well-known/oauth-protected-resource/v1/mcp`. The authorization server
+  metadata (RFC 8414) is at `/.well-known/oauth-authorization-server`. Apps
+  register themselves at `/v1/oauth/register` (RFC 7591) as public clients,
+  with redirect URIs on `https` with a domain name, or on `http` with a
+  loopback address. They send the operator to the dashboard's `/oauth/authorize`
+  under `APP_FRONTEND_URL`. That page, signed in, checks the request and sends
+  the operator's answer through `/v1/oauth/authorization`. PKCE with `S256` is
+  required.
+  Tokens come from `/v1/oauth/token`: access tokens last an hour, and each
+  refresh token works once. A connection unused for 90 days ends, and so does
+  one whose refresh token is used a second time. Connected apps are listed and
+  disconnected through `/v1/platform/mcp/connections`.
+
+The addresses in the metadata are built from the request. Served under a path,
+such as `/api`, the backend learns it from `X-Forwarded-Prefix`, and the
+metadata moves with it, to
+`/.well-known/oauth-protected-resource/api/v1/mcp`. Clients look for it at the
+root of the host, though, so the proxy has to send `/.well-known/oauth-*` to the
+backend with the same prefix header, as the `Caddyfile` of
+[`dmarcoapp/dmarcoapp`](https://github.com/dmarcoapp/dmarcoapp) does.
+
+Each client address gets 600 requests an hour to the MCP endpoint, counted
+before the token is checked, and the token endpoint shares that count.
+Registration takes 20 an hour from one address, an IPv6 `/64` counting as one,
+and 100 an hour in all.
 
 ## Production
 

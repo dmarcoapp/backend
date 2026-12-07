@@ -92,6 +92,13 @@ class PlatformSettings
     private ?string $webhookSecret = null;
 
     /**
+     * Whether AI assistants may read the reports through the MCP endpoint.
+     * Off unless switched on.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?bool $mcpEnabled = null;
+
+    /**
      * When each environment variable was taken over, by name.
      *
      * @var array<string, string>
@@ -283,6 +290,18 @@ class PlatformSettings
     public function setWebhookEnabled(?bool $webhookEnabled): static
     {
         $this->webhookEnabled = $webhookEnabled;
+
+        return $this->touch();
+    }
+
+    public function isMcpEnabled(): ?bool
+    {
+        return $this->mcpEnabled;
+    }
+
+    public function setMcpEnabled(?bool $mcpEnabled): static
+    {
+        $this->mcpEnabled = $mcpEnabled;
 
         return $this->touch();
     }

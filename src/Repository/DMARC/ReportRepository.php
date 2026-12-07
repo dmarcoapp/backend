@@ -352,6 +352,60 @@ class ReportRepository extends ServiceEntityRepository
     }
 
     /**
+     * The sources that sent mail as one domain, with how much of it passed
+     * DMARC, and through which of DKIM and SPF. Passing through neither tells
+     * a forger, or a service that still has to be set up, from the rest.
+     *
+     * @return list<array{sourceIp: string, orgName: ?string, orgCountry: ?string, messages: int, passed: int, dkimAligned: int, spfAligned: int, delivered: int, quarantined: int, rejected: int, dkimDomain: ?string, spfDomain: ?string}>
+     */
+    public function getSendersForDomain(string $domain, \DatePeriod $period, int $limit = 50): array
+    {
+        $queryBuilder = $this->createRecordsInPeriodQueryBuilder($period)
+            ->select(
+                'rr.sourceIp AS sourceIp',
+                'MAX(rr.sourceIpInfo.orgName) AS orgName',
+                'MAX(rr.sourceIpInfo.orgCountry) AS orgCountry',
+                'SUM(rr.count) AS messages',
+                'SUM(CASE WHEN '.self::ALIGNED.' THEN rr.count ELSE 0 END) AS passed',
+                'SUM(CASE WHEN rr.dkimAlign = :dkimPass THEN rr.count ELSE 0 END) AS dkimAligned',
+                'SUM(CASE WHEN rr.spfAlign = :spfPass THEN rr.count ELSE 0 END) AS spfAligned',
+                'SUM(CASE WHEN rr.disposition = :delivered THEN rr.count ELSE 0 END) AS delivered',
+                'SUM(CASE WHEN rr.disposition = :quarantine THEN rr.count ELSE 0 END) AS quarantined',
+                'SUM(CASE WHEN rr.disposition = :reject THEN rr.count ELSE 0 END) AS rejected',
+                'MAX(rr.dkimDomain) AS dkimDomain',
+                'MAX(rr.spfDomain) AS spfDomain',
+            )
+            ->andWhere('LOWER(r.domain) = :domain')
+            ->groupBy('rr.sourceIp')
+            ->orderBy('messages', 'DESC')
+            ->addOrderBy('rr.sourceIp', 'ASC')
+            ->setMaxResults($limit)
+            ->setParameter('domain', mb_strtolower($domain))
+            ->setParameter('delivered', DispositionType::NONE->value)
+            ->setParameter('quarantine', DispositionType::QUARANTINE->value)
+            ->setParameter('reject', DispositionType::REJECT->value)
+        ;
+
+        return array_map(
+            static fn (array $row): array => [
+                'sourceIp' => (string) $row['sourceIp'],
+                'orgName' => null === $row['orgName'] || '' === $row['orgName'] ? null : (string) $row['orgName'],
+                'orgCountry' => null === $row['orgCountry'] || '' === $row['orgCountry'] ? null : (string) $row['orgCountry'],
+                'messages' => (int) $row['messages'],
+                'passed' => (int) $row['passed'],
+                'dkimAligned' => (int) $row['dkimAligned'],
+                'spfAligned' => (int) $row['spfAligned'],
+                'delivered' => (int) $row['delivered'],
+                'quarantined' => (int) $row['quarantined'],
+                'rejected' => (int) $row['rejected'],
+                'dkimDomain' => null === $row['dkimDomain'] || '' === $row['dkimDomain'] ? null : (string) $row['dkimDomain'],
+                'spfDomain' => null === $row['spfDomain'] || '' === $row['spfDomain'] ? null : (string) $row['spfDomain'],
+            ],
+            $queryBuilder->getQuery()->getArrayResult(),
+        );
+    }
+
+    /**
      * When each domain was first reported on, by the start of
      * its earliest report still kept, keyed by the lower-cased domain.
      *

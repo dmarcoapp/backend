@@ -27,3 +27,10 @@ framework:
                 adapter: cache.adapter.redis
             ip_lookup_cache_pool:
                 adapter: cache.adapter.redis
+            mcp_rate_limiter_pool:
+                adapter: cache.adapter.redis
+            oauth_registration_rate_limiter_pool:
+                adapter: cache.adapter.redis
+            # The sessions of MCP clients, which every PHP worker has to see.
+            mcp_session_pool:
+                adapter: cache.adapter.redis

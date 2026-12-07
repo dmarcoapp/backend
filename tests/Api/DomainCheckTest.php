@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Api;
 
-use App\Controller\DMARC\DomainController;
 use App\Entity\DMARC\Domain;
 use App\MessageHandler\DMARC\TestDnsRecordStore;
 
@@ -23,7 +22,7 @@ final class DomainCheckTest extends ApiIntegrationTestCase
         $token = $this->login('owner-one@example.com', 'Str0ngPassw0rd!@#');
 
         $domain = new Domain('one.example.com');
-        $domain->setLastChecked(new \DateTimeImmutable(sprintf('-%d seconds', DomainController::CHECK_COOLDOWN_SECONDS + 5)));
+        $domain->setLastChecked(new \DateTimeImmutable(sprintf('-%d seconds', Domain::CHECK_COOLDOWN_SECONDS + 5)));
         $this->entityManager->persist($domain);
         $this->entityManager->flush();
 

@@ -67,6 +67,15 @@ final readonly class PlatformSettingsProvider
         return $this->settings()->getDisplayTimezone() ?? self::DEFAULT_DISPLAY_TIMEZONE;
     }
 
+    /**
+     * The MCP endpoint for AI assistants. It came after the settings moved
+     * into the database, so it has no environment variable to fall back to.
+     */
+    public function isMcpEnabled(): bool
+    {
+        return true === $this->settings()->isMcpEnabled();
+    }
+
     public function reportAddressToken(): string
     {
         return $this->settings()->getReportAddressToken();

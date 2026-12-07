@@ -130,6 +130,10 @@ final class PlatformSettingsController extends AbstractController
             $settings->setWebhookEnabled($input->webhookEnabled);
         }
 
+        if (null !== $input->mcpEnabled) {
+            $settings->setMcpEnabled($input->mcpEnabled);
+        }
+
         if (null !== $input->reportAddressDomain) {
             $domain = strtolower(trim($input->reportAddressDomain));
             $settings->setReportAddressDomain('' === $domain ? null : $domain);

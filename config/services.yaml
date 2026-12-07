@@ -21,3 +21,9 @@ services:
     App\Service\IpLookup\IpWhoisLookupService: ~
     App\Service\IpLookup\RdapLookupService: ~
     App\Service\IpLookup\IpLookupInterface: '@App\Service\IpLookup\CompositeIpLookupService'
+
+    # Turns Symfony requests into PSR-7 ones and back, for the MCP SDK.
+    Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory: ~
+    Symfony\Bridge\PsrHttpMessage\HttpMessageFactoryInterface: '@Symfony\Bridge\PsrHttpMessage\Factory\PsrHttpFactory'
+    Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory: ~
+    Symfony\Bridge\PsrHttpMessage\HttpFoundationFactoryInterface: '@Symfony\Bridge\PsrHttpMessage\Factory\HttpFoundationFactory'

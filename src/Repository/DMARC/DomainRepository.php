@@ -35,6 +35,21 @@ class DomainRepository extends ServiceEntityRepository
     }
 
     /**
+     * The domain by its name, whatever case it was written in.
+     */
+    public function findOneByName(string $name): ?Domain
+    {
+        return $this->createQueryBuilder('d')
+            ->where('LOWER(d.domain) = :name')
+            ->setParameter('name', mb_strtolower($name))
+            ->orderBy('d.createdAt', 'ASC')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult()
+        ;
+    }
+
+    /**
      * @return Domain[]
      */
     public function getDomainsForRegularProcessing(): array

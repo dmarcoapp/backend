@@ -53,6 +53,11 @@ final class PlatformSettingsApi
     public bool $webhookSecretSet = false;
 
     /**
+     * Whether AI assistants may read the reports through the MCP endpoint.
+     */
+    public bool $mcpEnabled = false;
+
+    /**
      * Settings still set in the environment that nothing reads any more.
      *
      * @var list<string>

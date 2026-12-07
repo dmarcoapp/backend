@@ -52,6 +52,7 @@ final readonly class PlatformSettingsEntityToApiMapper implements MapperInterfac
         $dto->webhookSecretSet = $legacy
             ? null !== $this->settings->webhookSecret()
             : null !== $entity->getEncryptedWebhookSecret();
+        $dto->mcpEnabled = $this->settings->isMcpEnabled();
         $dto->unusedEnvironment = $this->settings->unusedEnvironment();
         $dto->importedFromEnvironment = $entity->getImportedFromEnvironment();
 

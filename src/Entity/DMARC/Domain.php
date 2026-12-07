@@ -18,6 +18,8 @@ use Symfony\Component\Uid\Uuid;
 #[ORM\UniqueConstraint(name: 'UNIQ_DOMAIN', fields: ['domain'])]
 class Domain implements EntityInterface, FilterableInterface, SortableInterface
 {
+    public const int CHECK_COOLDOWN_SECONDS = 60;
+
     // A domain missing from DNS this many checks in a row, over at least
     // INACTIVE_AFTER_DAYS - 1 days, counts as gone: the daily check has then
     // missed it on three different days.
@@ -103,6 +105,20 @@ class Domain implements EntityInterface, FilterableInterface, SortableInterface
     public function getDomain(): string
     {
         return $this->domain;
+    }
+
+    /**
+     * How long until the domain may be checked on demand again: a check
+     * waits CHECK_COOLDOWN_SECONDS after the last one, whether that came from
+     * the schedule or from a request. Zero when it may be checked now.
+     */
+    public function secondsUntilNextCheck(): int
+    {
+        if (null === $this->lastChecked) {
+            return 0;
+        }
+
+        return max(0, $this->lastChecked->getTimestamp() + self::CHECK_COOLDOWN_SECONDS - time());
     }
 
     public function getLastChecked(): ?\DateTimeImmutable
