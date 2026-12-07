@@ -18,11 +18,15 @@ framework:
             report_intake_rate_limiter_pool:
                 adapter: cache.adapter.array
             # In memory, so the count does not build up from one run to the
-            # next. The sessions of MCP clients stay in Valkey, because they
-            # have to outlive a request.
+            # next.
             mcp_rate_limiter_pool:
                 adapter: cache.adapter.array
             oauth_registration_rate_limiter_pool:
                 adapter: cache.adapter.array
+            # The sessions of MCP clients have to outlive the kernel reboot
+            # between two requests, and CI runs without Valkey, where a Redis
+            # pool would drop them without a word.
+            mcp_session_pool:
+                adapter: cache.adapter.filesystem
             ip_lookup_cache_pool:
                 adapter: cache.adapter.array
