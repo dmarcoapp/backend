@@ -92,7 +92,10 @@ final class McpEndpointTest extends ApiIntegrationTestCase
         $this->switchOn();
         $token = $this->mcpToken();
 
-        foreach ([null, 'Bearer nonsense', 'Bearer '.substr($token, 0, -1).'x', 'Bearer '.$this->jwt] as $authorization) {
+        // The last character changed, to one it never already is.
+        $altered = substr($token, 0, -1).('x' === substr($token, -1) ? 'y' : 'x');
+
+        foreach ([null, 'Bearer nonsense', 'Bearer '.$altered, 'Bearer '.$this->jwt] as $authorization) {
             $response = $this->mcp($this->initialize(), null, $authorization);
             self::assertSame(401, $response->getStatusCode(), (string) $authorization);
             self::assertStringStartsWith('Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/v1/mcp"', (string) $response->headers->get('WWW-Authenticate'));
