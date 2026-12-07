@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Api;
 
+use App\Entity\Notification\NotificationChannel;
 use App\Entity\User\User;
+use App\Enum\Notification\NotificationChannelType;
+use App\Enum\Notification\NotificationEvent;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
@@ -116,28 +119,44 @@ final class ProfileControllerTest extends ApiIntegrationTestCase
         self::assertSame(200, $getResponse->getStatusCode(), (string) $getResponse->getContent());
         $getPayload = json_decode((string) $getResponse->getContent(), true, 512, JSON_THROW_ON_ERROR);
         self::assertTrue($getPayload['unusualNewLoginNotificationEnabled'] ?? false);
-        self::assertTrue($getPayload['weeklyOverviewNotificationEnabled'] ?? false);
+        // The test database has no email channel, which the migration adds.
+        self::assertFalse($getPayload['weeklyOverviewNotificationEnabled'] ?? true);
 
-        $patchResponse = $this->requestJson(
-            method: 'PATCH',
-            uri: '/v1/user/notifications',
-            payload: [
-                'unusualNewLoginNotificationEnabled' => false,
-                'weeklyOverviewNotificationEnabled' => false,
-            ],
-            headers: $this->authorizeHeaders($token),
-        );
+        $on = $this->patchNotifications($token, ['weeklyOverviewNotificationEnabled' => true]);
+        self::assertTrue($on['weeklyOverviewNotificationEnabled']);
+        $channels = $this->entityManager->getRepository(NotificationChannel::class)->findBy(['type' => NotificationChannelType::EMAIL]);
+        self::assertCount(1, $channels);
+        self::assertTrue($channels[0]->takes(NotificationEvent::WEEKLY_OVERVIEW));
 
-        self::assertSame(200, $patchResponse->getStatusCode(), (string) $patchResponse->getContent());
-        $patchPayload = json_decode((string) $patchResponse->getContent(), true, 512, JSON_THROW_ON_ERROR);
-        self::assertFalse($patchPayload['unusualNewLoginNotificationEnabled'] ?? true);
-        self::assertFalse($patchPayload['weeklyOverviewNotificationEnabled'] ?? true);
+        $off = $this->patchNotifications($token, [
+            'unusualNewLoginNotificationEnabled' => false,
+            'weeklyOverviewNotificationEnabled' => false,
+        ]);
+        self::assertFalse($off['unusualNewLoginNotificationEnabled']);
+        self::assertFalse($off['weeklyOverviewNotificationEnabled']);
 
         $this->entityManager->clear();
         $user = $this->entityManager->getRepository(User::class)->findOneBy(['email' => 'notifications@example.com']);
         self::assertNotNull($user);
         self::assertFalse($user->isUnusualNewLoginNotificationEnabled());
-        self::assertFalse($user->isWeeklyOverviewNotificationEnabled());
+        $channel = $this->entityManager->getRepository(NotificationChannel::class)->findOneBy(['type' => NotificationChannelType::EMAIL]);
+        self::assertNotNull($channel);
+        self::assertFalse($channel->takes(NotificationEvent::WEEKLY_OVERVIEW));
+        // The other kinds the channel takes stay.
+        self::assertTrue($channel->takes(NotificationEvent::MAILBOX_FAILING));
+    }
+
+    /**
+     * @param array<string, bool> $payload
+     *
+     * @return array<string, mixed>
+     */
+    private function patchNotifications(string $token, array $payload): array
+    {
+        $response = $this->requestJson(method: 'PATCH', uri: '/v1/user/notifications', payload: $payload, headers: $this->authorizeHeaders($token));
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+
+        return json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR);
     }
 
     public function testGetReturnsTooManyRequestsWhenLoggedInRateLimited(): void

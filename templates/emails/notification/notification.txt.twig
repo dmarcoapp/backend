@@ -1,0 +1,20 @@
+{% extends 'emails/base.txt.twig' %}
+
+{% block content %}
+{{ notification.title }}
+
+{{ notification.body }}
+{% if notification.facts is not empty %}
+
+{% for fact in notification.facts %}
+{{ fact.label }}: {{ fact.value }}
+{% endfor %}
+{% endif %}
+
+{{ frontend_url }}{{ notification.linkPath ?? '/notifications' }}
+{% endblock %}
+
+{% block footer %}
+You get this because this address takes these notifications.
+Change notification settings: {{ frontend_url }}/platform?tab=notifications
+{% endblock %}

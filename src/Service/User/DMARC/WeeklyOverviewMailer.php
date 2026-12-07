@@ -5,40 +5,27 @@ declare(strict_types=1);
 namespace App\Service\User\DMARC;
 
 use App\DTO\Output\User\WeeklyOverview\WeeklyOverview;
-use App\Entity\User\User;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
-use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Address;
 
+/**
+ * The weekly overview as an email. It goes out through the email channels
+ * that take the weekly overview, see App\Service\Notification\Sender\EmailSender.
+ */
 final readonly class WeeklyOverviewMailer
 {
-    public function __construct(
-        private MailerInterface $mailer,
-    ) {}
-
-    public function send(User $user, WeeklyOverview $overview): void
+    public static function build(string $recipient, WeeklyOverview $overview): TemplatedEmail
     {
-        if (!$user->isWeeklyOverviewNotificationEnabled()) {
-            return;
-        }
-
-        $emailAddress = $user->getEmail();
-        if (null === $emailAddress || '' === trim($emailAddress)) {
-            return;
-        }
-
-        $email = new TemplatedEmail()
-            ->to(new Address($emailAddress))
+        return new TemplatedEmail()
+            ->to(new Address($recipient))
             ->subject(self::subject($overview))
             ->htmlTemplate('emails/user/dmarc/weekly-overview.html.twig')
             ->textTemplate('emails/user/dmarc/weekly-overview.txt.twig')
             ->context([
                 'overview' => $overview,
-                'recipient' => $emailAddress,
+                'recipient' => $recipient,
             ])
         ;
-
-        $this->mailer->send($email);
     }
 
     /**

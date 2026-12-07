@@ -6,6 +6,7 @@ namespace App\Service\User;
 
 use App\Entity\RefreshToken;
 use App\Entity\User\User;
+use App\Security\Authentication\SignInSession;
 use Doctrine\ORM\EntityManagerInterface;
 use Gesdinet\JWTRefreshTokenBundle\Generator\RefreshTokenGeneratorInterface;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenManagerInterface;
@@ -27,6 +28,7 @@ final readonly class SessionRevoker
         private RefreshTokenManagerInterface $refreshTokenManager,
         #[Autowire(param: 'gesdinet_jwt_refresh_token.ttl')]
         private int $refreshTokenTtl,
+        private SignInSession $signInSession,
     ) {}
 
     public function revokeAll(User $user): void
@@ -50,6 +52,8 @@ final readonly class SessionRevoker
     public function issue(User $user): array
     {
         $refreshToken = $this->refreshTokenGenerator->createForUserWithTtl($user, $this->refreshTokenTtl);
+        // Still the same sign-in, only under the new password.
+        $this->signInSession->bind($refreshToken);
         $this->refreshTokenManager->save($refreshToken);
 
         return [

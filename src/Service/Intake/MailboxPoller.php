@@ -8,7 +8,10 @@ use App\Entity\Intake\Mailbox;
 use App\Entity\Intake\MailboxLogEntry;
 use App\Enum\Email\ReportSource;
 use App\Enum\Intake\AfterImport;
+use App\Enum\Notification\NotificationEvent;
 use App\Service\DMARC\ReportXMLProcessor;
+use App\Service\Notification\NotificationFactory;
+use App\Service\Notification\Notifier;
 use App\Service\Security\UnreadableSecretException;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\Mailbox as ImapMailbox;
@@ -49,6 +52,8 @@ final readonly class MailboxPoller
         private EntityManagerInterface $entityManager,
         private LockFactory $lockFactory,
         private LoggerInterface $logger,
+        private NotificationFactory $notificationFactory,
+        private Notifier $notifier,
     ) {}
 
     public function poll(Mailbox $mailbox): PollResult
@@ -63,6 +68,7 @@ final readonly class MailboxPoller
         }
 
         $client = null;
+        $failuresBefore = $mailbox->getConsecutiveFailures();
 
         try {
             $client = $this->connector->connect($mailbox);
@@ -98,7 +104,28 @@ final readonly class MailboxPoller
             $lock->release();
         }
 
+        $this->notifyChange($mailbox, $failuresBefore);
+
         return $result;
+    }
+
+    /**
+     * Says when a mailbox starts failing and when it recovers, not on every
+     * failed read in between.
+     */
+    private function notifyChange(Mailbox $mailbox, int $failuresBefore): void
+    {
+        $failures = $mailbox->getConsecutiveFailures();
+
+        try {
+            if (NotificationEvent::MAILBOX_FAILING_AFTER === $failures && $failuresBefore < $failures) {
+                $this->notifier->notify($this->notificationFactory->mailboxFailing($mailbox));
+            } elseif (0 === $failures && $failuresBefore >= NotificationEvent::MAILBOX_FAILING_AFTER) {
+                $this->notifier->notify($this->notificationFactory->mailboxRecovered($mailbox));
+            }
+        } catch (\Throwable $e) {
+            $this->logger->error('A mailbox notification could not be stored.', ['exception' => $e]);
+        }
     }
 
     private function read(ImapMailbox $client, Mailbox $mailbox, PollResult $result): void

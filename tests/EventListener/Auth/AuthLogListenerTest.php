@@ -7,10 +7,12 @@ namespace App\Tests\EventListener\Auth;
 use App\Entity\User\AuthLog;
 use App\Entity\User\User;
 use App\Enum\Auth\AuthLogAction;
+use App\Enum\Notification\NotificationEvent;
 use App\Event\Auth\TwoFactorFailureEvent;
 use App\EventListener\Auth\AuthLogListener;
 use App\Repository\User\AuthLogRepository;
 use App\Service\User\LoginNotificationMailer;
+use App\Tests\Support\NotificationRecorder;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -27,6 +29,8 @@ use Symfony\Component\Security\Http\Authenticator\Passport\Badge\UserBadge;
 use Symfony\Component\Security\Http\Authenticator\Passport\SelfValidatingPassport;
 use Symfony\Component\Security\Http\Event\LoginFailureEvent;
 use Symfony\Component\Uid\Uuid;
+use App\Security\Authentication\SignInSession;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 
 /**
  * @internal
@@ -34,6 +38,13 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(AuthLogListener::class)]
 final class AuthLogListenerTest extends TestCase
 {
+    private NotificationRecorder $recorder;
+
+    protected function setUp(): void
+    {
+        $this->recorder = new NotificationRecorder();
+    }
+
     public function testLoginSuccessDoesNotNotifyOnFirstLogin(): void
     {
         $request = Request::create('/v1/auth/login_check', 'POST');
@@ -57,13 +68,18 @@ final class AuthLogListenerTest extends TestCase
             $entityManager,
             $requestStack,
             $authLogRepository,
-            new LoginNotificationMailer($mailer)
+            new LoginNotificationMailer($mailer),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $user = $this->createUserWithId();
         $event = new AuthenticationSuccessEvent([], $user, new Response());
 
         $listener->onLoginSuccess($event);
+
+        self::assertSame([], $this->recorder->notifications);
     }
 
     public function testLoginSuccessNotifiesOnNewIp(): void
@@ -93,13 +109,19 @@ final class AuthLogListenerTest extends TestCase
             $entityManager,
             $requestStack,
             $authLogRepository,
-            new LoginNotificationMailer($mailer)
+            new LoginNotificationMailer($mailer),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $user = $this->createUserWithId();
         $event = new AuthenticationSuccessEvent([], $user, new Response());
 
         $listener->onLoginSuccess($event);
+
+        self::assertCount(1, $this->recorder->notifications);
+        self::assertSame(NotificationEvent::LOGIN_UNUSUAL, $this->recorder->notifications[0]->getEvent());
     }
 
     public function testLoginSuccessDoesNotNotifyWhenNotificationDisabled(): void
@@ -129,7 +151,10 @@ final class AuthLogListenerTest extends TestCase
             $entityManager,
             $requestStack,
             $authLogRepository,
-            new LoginNotificationMailer($mailer)
+            new LoginNotificationMailer($mailer),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $user = $this->createUserWithId();
@@ -138,6 +163,9 @@ final class AuthLogListenerTest extends TestCase
         $event = new AuthenticationSuccessEvent([], $user, new Response());
 
         $listener->onLoginSuccess($event);
+
+        // The switch is for the email; the dashboard keeps the notification.
+        self::assertCount(1, $this->recorder->notifications);
     }
 
     public function testLoginFailureSkipsWhenPassportHasNoUser(): void
@@ -151,6 +179,9 @@ final class AuthLogListenerTest extends TestCase
             new RequestStack(),
             $this->createStub(AuthLogRepository::class),
             new LoginNotificationMailer($this->createMailer(self::never())),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $event = new LoginFailureEvent(
@@ -176,6 +207,9 @@ final class AuthLogListenerTest extends TestCase
             new RequestStack(),
             $this->createStub(AuthLogRepository::class),
             new LoginNotificationMailer($this->createMailer(self::never())),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $user = $this->createUserWithId();
@@ -224,6 +258,9 @@ final class AuthLogListenerTest extends TestCase
             $requestStack,
             $this->createStub(AuthLogRepository::class),
             new LoginNotificationMailer($this->createMailer(self::never())),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $listener->onTwoFactorFailure(new TwoFactorFailureEvent($this->createUserWithId()));
@@ -244,6 +281,9 @@ final class AuthLogListenerTest extends TestCase
             new RequestStack(),
             $this->createStub(AuthLogRepository::class),
             new LoginNotificationMailer($this->createMailer(self::never())),
+            NotificationRecorder::factory(),
+            $this->recorder->notifier(),
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
 
         $listener->onTwoFactorFailure(new TwoFactorFailureEvent($this->createUserWithId()));

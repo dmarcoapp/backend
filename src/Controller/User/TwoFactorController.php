@@ -11,6 +11,8 @@ use App\Entity\User\User;
 use App\Enum\User\TwoFactorMethod;
 use App\Event\Auth\TwoFactorFailureEvent;
 use App\Repository\User\UserRepository;
+use App\Service\Notification\NotificationFactory;
+use App\Service\Notification\Notifier;
 use App\Service\User\TwoFactor\TwoFactorService;
 use App\Service\User\TwoFactor\TwoFactorStatusMailer;
 use Doctrine\ORM\EntityManagerInterface;
@@ -40,6 +42,8 @@ final class TwoFactorController extends AbstractController
         private readonly UserRepository $userRepository,
         private readonly RateLimiterFactoryInterface $twoFactorLimiter,
         private readonly EventDispatcherInterface $eventDispatcher,
+        private readonly NotificationFactory $notificationFactory,
+        private readonly Notifier $notifier,
     ) {}
 
     #[OA\Response(
@@ -84,6 +88,7 @@ final class TwoFactorController extends AbstractController
 
         $user->setTwoFactorMethod(TwoFactorMethod::APP);
         $this->entityManager->flush();
+        $this->notifier->notify($this->notificationFactory->twoFactorEnabled());
         $this->twoFactorStatusMailer->sendEnabled($user);
 
         return new JsonResponse($this->microMapper->map($user, TwoFactorApi::class));
@@ -133,6 +138,7 @@ final class TwoFactorController extends AbstractController
         ;
 
         $this->entityManager->flush();
+        $this->notifier->notify($this->notificationFactory->twoFactorDisabled());
         $this->twoFactorStatusMailer->sendDisabled($user);
 
         return new JsonResponse($this->microMapper->map($user, TwoFactorApi::class));

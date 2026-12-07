@@ -17,6 +17,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use App\Tests\Support\NotificationRecorder;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Uid\Uuid;
@@ -47,6 +48,8 @@ final class TwoFactorControllerUnitTest extends TestCase
             $repository,
             $this->createStub(RateLimiterFactoryInterface::class),
             $this->createStub(EventDispatcherInterface::class),
+            NotificationRecorder::factory(),
+            new NotificationRecorder()->notifier(),
         );
 
         $user = new User();

@@ -11,7 +11,11 @@ use App\MessageHandler\DMARC\ProcessDomainHandler;
 use App\MessageHandler\DMARC\TestDnsRecordStore;
 use App\Repository\DMARC\DomainRepository;
 use App\Repository\Platform\PlatformSettingsRepository;
+use App\Entity\Notification\Notification;
+use App\Enum\Notification\NotificationEvent;
 use App\Service\Intake\IntakeAddresses;
+use App\Service\Notification\NotificationFactory;
+use App\Service\Notification\Notifier;
 use App\Tests\Api\ApiIntegrationTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 
@@ -44,7 +48,9 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessDomainHandler(
             self::getContainer()->get(DomainRepository::class),
             $this->entityManager,
-            self::getContainer()->get(IntakeAddresses::class)
+            self::getContainer()->get(IntakeAddresses::class),
+            self::getContainer()->get(NotificationFactory::class),
+            self::getContainer()->get(Notifier::class),
         );
 
         $handler(new ProcessDomain($domain->getId()->toRfc4122()));
@@ -68,7 +74,9 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessDomainHandler(
             self::getContainer()->get(DomainRepository::class),
             $this->entityManager,
-            self::getContainer()->get(IntakeAddresses::class)
+            self::getContainer()->get(IntakeAddresses::class),
+            self::getContainer()->get(NotificationFactory::class),
+            self::getContainer()->get(Notifier::class),
         );
 
         $handler(new ProcessDomain($domain->getId()->toRfc4122()));
@@ -88,7 +96,9 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
         $handler = new ProcessDomainHandler(
             self::getContainer()->get(DomainRepository::class),
             $this->entityManager,
-            self::getContainer()->get(IntakeAddresses::class)
+            self::getContainer()->get(IntakeAddresses::class),
+            self::getContainer()->get(NotificationFactory::class),
+            self::getContainer()->get(Notifier::class),
         );
 
         $handler(new ProcessDomain('00000000-0000-0000-0000-000000000000'));
@@ -149,6 +159,11 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
 
         self::assertSame(3, $domain->getMissingCheckCount());
         self::assertTrue($domain->isInactive());
+        self::assertSame(1, $this->countNotifications(NotificationEvent::DOMAIN_INACTIVE));
+
+        // Another miss says nothing new.
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        self::assertSame(1, $this->countNotifications(NotificationEvent::DOMAIN_INACTIVE));
 
         // Back in DNS, it is active again.
         TestDnsRecordStore::setRecords([['host' => 'expired.example', 'type' => 'A', 'ip' => '192.0.2.1']]);
@@ -158,12 +173,19 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
         self::assertFalse($domain->isInactive());
     }
 
+    private function countNotifications(NotificationEvent $event): int
+    {
+        return $this->entityManager->getRepository(Notification::class)->count(['event' => $event]);
+    }
+
     private function handler(): ProcessDomainHandler
     {
         return new ProcessDomainHandler(
             self::getContainer()->get(DomainRepository::class),
             $this->entityManager,
             self::getContainer()->get(IntakeAddresses::class),
+            self::getContainer()->get(NotificationFactory::class),
+            self::getContainer()->get(Notifier::class),
         );
     }
 }

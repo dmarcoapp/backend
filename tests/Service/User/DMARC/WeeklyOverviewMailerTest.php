@@ -7,12 +7,9 @@ namespace App\Tests\Service\User\DMARC;
 use App\DTO\Output\User\WeeklyOverview\DomainSummary;
 use App\DTO\Output\User\WeeklyOverview\TrafficTotals;
 use App\DTO\Output\User\WeeklyOverview\WeeklyOverview;
-use App\Entity\User\User;
 use App\Service\User\DMARC\WeeklyOverviewMailer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use Symfony\Bridge\Twig\Mime\TemplatedEmail;
-use Symfony\Component\Mailer\MailerInterface;
 
 /**
  * @internal
@@ -20,50 +17,16 @@ use Symfony\Component\Mailer\MailerInterface;
 #[CoversClass(WeeklyOverviewMailer::class)]
 final class WeeklyOverviewMailerTest extends TestCase
 {
-    public function testSendUsesMailerWhenUserHasEmailAndNotificationEnabled(): void
+    public function testBuildsTheWeeklyEmail(): void
     {
         $overview = WeeklyOverviewFixture::needingAttention();
+        $email = WeeklyOverviewMailer::build('weekly@example.com', $overview);
 
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer
-            ->expects(self::once())
-            ->method('send')
-            ->with(self::callback(static function (TemplatedEmail $email) use ($overview): bool {
-                self::assertSame('weekly@example.com', $email->getTo()[0]->getAddress());
-                self::assertSame('DMARC weekly, Oct 12–18: example.org needs attention', $email->getSubject());
-                self::assertSame('emails/user/dmarc/weekly-overview.html.twig', $email->getHtmlTemplate());
-                self::assertSame('emails/user/dmarc/weekly-overview.txt.twig', $email->getTextTemplate());
-                self::assertSame(['overview' => $overview, 'recipient' => 'weekly@example.com'], $email->getContext());
-
-                return true;
-            }))
-        ;
-
-        new WeeklyOverviewMailer($mailer)->send($this->createUser(), $overview);
-    }
-
-    public function testSendDoesNothingWhenUserEmailIsMissing(): void
-    {
-        $user = new User();
-        $user
-            ->setName('Weekly User')
-        ;
-
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
-
-        new WeeklyOverviewMailer($mailer)->send($user, WeeklyOverviewFixture::healthy());
-    }
-
-    public function testSendDoesNothingWhenNotificationDisabled(): void
-    {
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
-
-        new WeeklyOverviewMailer($mailer)->send(
-            $this->createUser()->setWeeklyOverviewNotificationEnabled(false),
-            WeeklyOverviewFixture::healthy(),
-        );
+        self::assertSame('weekly@example.com', $email->getTo()[0]->getAddress());
+        self::assertSame('DMARC weekly, Oct 12–18: example.org needs attention', $email->getSubject());
+        self::assertSame('emails/user/dmarc/weekly-overview.html.twig', $email->getHtmlTemplate());
+        self::assertSame('emails/user/dmarc/weekly-overview.txt.twig', $email->getTextTemplate());
+        self::assertSame(['overview' => $overview, 'recipient' => 'weekly@example.com'], $email->getContext());
     }
 
     public function testSubjectSaysWhatTheWeekCameDownTo(): void
@@ -97,16 +60,5 @@ final class WeeklyOverviewMailerTest extends TestCase
         );
 
         self::assertSame('DMARC weekly, Oct 12–18: 2 domains need attention', WeeklyOverviewMailer::subject($twoDomains));
-    }
-
-    private function createUser(): User
-    {
-        $user = new User();
-        $user
-            ->setName('Weekly User')
-            ->setEmail('weekly@example.com')
-        ;
-
-        return $user;
     }
 }

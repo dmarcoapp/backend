@@ -5,19 +5,18 @@ declare(strict_types=1);
 namespace App\Tests\MessageHandler\User;
 
 use App\Entity\User\User;
+use App\Enum\Notification\NotificationEvent;
 use App\Message\User\SendWeeklyOverview;
 use App\MessageHandler\User\SendWeeklyOverviewHandler;
 use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\User\UserRepository;
-use App\Service\User\DMARC\WeeklyOverviewMailer;
 use App\Service\User\DMARC\WeeklyOverviewProvider;
+use App\Tests\Support\NotificationRecorder;
 use App\Tests\Support\PlatformSettingsTestFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Mailer\MailerInterface;
 
 /**
  * @internal
@@ -30,40 +29,17 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
         $userRepository = $this->createMock(UserRepository::class);
         $userRepository->expects(self::once())->method('findAccount')->willReturn(null);
 
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
-
+        $recorder = new NotificationRecorder();
         $handler = new SendWeeklyOverviewHandler(
             $userRepository,
-            (new \ReflectionClass(WeeklyOverviewProvider::class))->newInstanceWithoutConstructor(),
-            new WeeklyOverviewMailer($mailer),
+            new \ReflectionClass(WeeklyOverviewProvider::class)->newInstanceWithoutConstructor(),
+            NotificationRecorder::factory(),
+            $recorder->notifier(),
         );
 
         $handler(new SendWeeklyOverview());
-    }
 
-    public function testHandlerSkipsWhenNotificationDisabled(): void
-    {
-        $user = new User();
-        $user
-            ->setEmail('weekly-disabled@example.com')
-            ->setName('Weekly Disabled')
-            ->setWeeklyOverviewNotificationEnabled(false)
-        ;
-
-        $userRepository = $this->createMock(UserRepository::class);
-        $userRepository->expects(self::once())->method('findAccount')->willReturn($user);
-
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
-
-        $handler = new SendWeeklyOverviewHandler(
-            $userRepository,
-            (new \ReflectionClass(WeeklyOverviewProvider::class))->newInstanceWithoutConstructor(),
-            new WeeklyOverviewMailer($mailer),
-        );
-
-        $handler(new SendWeeklyOverview());
+        self::assertSame([], $recorder->notifications);
     }
 
     public function testHandlerSkipsAnAccountYoungerThanAWeek(): void
@@ -78,19 +54,20 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
         $userRepository = $this->createMock(UserRepository::class);
         $userRepository->expects(self::once())->method('findAccount')->willReturn($user);
 
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer->expects(self::never())->method('send');
-
+        $recorder = new NotificationRecorder();
         $handler = new SendWeeklyOverviewHandler(
             $userRepository,
-            (new \ReflectionClass(WeeklyOverviewProvider::class))->newInstanceWithoutConstructor(),
-            new WeeklyOverviewMailer($mailer),
+            new \ReflectionClass(WeeklyOverviewProvider::class)->newInstanceWithoutConstructor(),
+            NotificationRecorder::factory(),
+            $recorder->notifier(),
         );
 
         $handler(new SendWeeklyOverview());
+
+        self::assertSame([], $recorder->notifications);
     }
 
-    public function testHandlerSendsWeeklyOverviewWhenEnabled(): void
+    public function testHandlerKeepsTheWeeklyOverviewAsANotification(): void
     {
         $user = new User();
         $user
@@ -112,14 +89,7 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
         $domainRepository = $this->createStub(DomainRepository::class);
         $domainRepository->method('findBy')->willReturn([]);
 
-        $mailer = $this->createMock(MailerInterface::class);
-        $mailer
-            ->expects(self::once())
-            ->method('send')
-            ->with(self::callback(static fn (TemplatedEmail $email): bool => str_ends_with((string) $email->getSubject(), 'no reports received')
-                && 'weekly@example.com' === $email->getTo()[0]->getAddress()))
-        ;
-
+        $recorder = new NotificationRecorder();
         $handler = new SendWeeklyOverviewHandler(
             $userRepository,
             new WeeklyOverviewProvider(
@@ -128,9 +98,16 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
                 PlatformSettingsTestFactory::intakeAddresses(PlatformSettingsTestFactory::gatewaySettings('postbox-token', 'aggregate-reports.example.test')),
                 new MockClock('2026-10-20 06:00:00 UTC'),
             ),
-            new WeeklyOverviewMailer($mailer),
+            NotificationRecorder::factory(),
+            $recorder->notifier(),
         );
 
         $handler(new SendWeeklyOverview());
+
+        self::assertCount(1, $recorder->notifications);
+        $notification = $recorder->notifications[0];
+        self::assertSame(NotificationEvent::WEEKLY_OVERVIEW, $notification->getEvent());
+        self::assertStringEndsWith('no reports received', $notification->getTitle());
+        self::assertSame('/dashboard', $notification->getLinkPath());
     }
 }

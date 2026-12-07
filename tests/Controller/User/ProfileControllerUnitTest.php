@@ -22,6 +22,9 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Uid\Uuid;
 use Symfonycasts\MicroMapper\MicroMapperInterface;
+use App\Security\Authentication\SignInSession;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * @internal
@@ -80,6 +83,7 @@ final class ProfileControllerUnitTest extends TestCase
             $this->createStub(RefreshTokenGeneratorInterface::class),
             $this->createStub(RefreshTokenManagerInterface::class),
             2592000,
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
     }
 }

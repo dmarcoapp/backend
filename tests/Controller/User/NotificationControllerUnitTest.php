@@ -8,6 +8,7 @@ use App\Controller\User\NotificationController;
 use App\DTO\Input\User\Notifications;
 use App\Entity\User\User;
 use App\Repository\User\UserRepository;
+use App\Repository\Notification\NotificationChannelRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +30,7 @@ final class NotificationControllerUnitTest extends TestCase
             $this->createStub(EntityManagerInterface::class),
             $repository,
             $this->createStub(MicroMapperInterface::class),
+            $this->createStub(NotificationChannelRepository::class),
         );
 
         $user = new User();

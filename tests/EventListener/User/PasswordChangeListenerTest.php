@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\EventListener\User;
 
 use App\Entity\User\User;
+use App\Enum\Notification\NotificationEvent;
 use App\Event\User\PasswordChangeEvent;
 use App\EventListener\User\PasswordChangeListener;
 use App\Service\User\PasswordChangedMailer;
 use App\Service\User\SessionRevoker;
+use App\Tests\Support\NotificationRecorder;
 use App\Entity\RefreshToken;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -20,6 +22,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\RawMessage;
+use App\Security\Authentication\SignInSession;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * @internal
@@ -42,8 +47,12 @@ final class PasswordChangeListenerTest extends TestCase
             ->with(self::isInstanceOf(RawMessage::class))
         ;
 
-        $listener = new PasswordChangeListener(new PasswordChangedMailer($mailer), $this->sessionRevoker($user));
+        $recorder = new NotificationRecorder();
+        $listener = new PasswordChangeListener(new PasswordChangedMailer($mailer), $this->sessionRevoker($user), NotificationRecorder::factory(), $recorder->notifier());
         $listener(new PasswordChangeEvent($user));
+
+        self::assertCount(1, $recorder->notifications);
+        self::assertSame(NotificationEvent::PASSWORD_CHANGED, $recorder->notifications[0]->getEvent());
     }
 
     public function testInvokeDelegatesWhenEmailMissing(): void
@@ -56,8 +65,12 @@ final class PasswordChangeListenerTest extends TestCase
         $mailer = $this->createMock(MailerInterface::class);
         $mailer->expects(self::never())->method('send');
 
-        $listener = new PasswordChangeListener(new PasswordChangedMailer($mailer), $this->sessionRevoker());
+        $recorder = new NotificationRecorder();
+        $listener = new PasswordChangeListener(new PasswordChangedMailer($mailer), $this->sessionRevoker(), NotificationRecorder::factory(), $recorder->notifier());
         $listener(new PasswordChangeEvent($user));
+
+        // Without an address the dashboard still has it.
+        self::assertCount(1, $recorder->notifications);
     }
 
     private function sessionRevoker(?User $expectedUser = null): SessionRevoker
@@ -86,6 +99,7 @@ final class PasswordChangeListenerTest extends TestCase
             $this->createStub(RefreshTokenGeneratorInterface::class),
             $this->createStub(RefreshTokenManagerInterface::class),
             2592000,
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
     }
 }

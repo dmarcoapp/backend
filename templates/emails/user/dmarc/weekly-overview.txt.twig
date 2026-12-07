@@ -182,6 +182,6 @@ Dashboard: {{ frontend_url }}/dashboard
 {% if overview.hasReports %}
 Based on {{ weekly.count(overview.reportCount, 'aggregate report', 'aggregate reports') }}{{ sources }}, compared with {{ overview.previousPeriodLabel }}.
 {% endif %}
-You get this every Tuesday because weekly overviews are on for {{ recipient }}.
-Change notification settings: {{ frontend_url }}/notifications
+You get this every Tuesday because weekly overviews are sent to {{ recipient }}.
+Change notification settings: {{ frontend_url }}/platform?tab=notifications
 {% endblock %}

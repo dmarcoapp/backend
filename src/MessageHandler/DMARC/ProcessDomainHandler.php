@@ -9,6 +9,8 @@ use App\Message\DMARC\ProcessDomain;
 use App\Repository\DMARC\DomainRepository;
 use App\Service\Intake\IntakeAddress;
 use App\Service\Intake\IntakeAddresses;
+use App\Service\Notification\NotificationFactory;
+use App\Service\Notification\Notifier;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
@@ -23,6 +25,8 @@ final readonly class ProcessDomainHandler
         private DomainRepository $domainRepository,
         private EntityManagerInterface $entityManager,
         private IntakeAddresses $intakeAddresses,
+        private NotificationFactory $notificationFactory,
+        private Notifier $notifier,
     ) {}
 
     public function __invoke(ProcessDomain $message): void
@@ -35,11 +39,17 @@ final readonly class ProcessDomainHandler
         $checkedAt = new \DateTimeImmutable();
         $domain->setLastChecked($checkedAt);
 
+        $wasInactive = $domain->isInactive();
         $presence = $this->isInDns($domain->getDomain());
         if (true === $presence) {
             $domain->recordFoundInDns();
         } elseif (false === $presence) {
             $domain->recordMissingFromDns($checkedAt);
+        }
+
+        // Said once, when the domain turns inactive, not on every check after.
+        if (!$wasInactive && $domain->isInactive()) {
+            $this->notifier->notify($this->notificationFactory->domainInactive($domain));
         }
 
         $intakeAddresses = array_map(static fn (IntakeAddress $address): string => $address->address, $this->intakeAddresses->all());

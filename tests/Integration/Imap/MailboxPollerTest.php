@@ -8,7 +8,9 @@ use App\DTO\Input\Intake\MailboxInput;
 use App\Entity\Email\Email;
 use App\Entity\Intake\Mailbox;
 use App\Entity\Intake\MailboxLogEntry;
+use App\Entity\Notification\Notification;
 use App\Enum\Email\ReportSource;
+use App\Enum\Notification\NotificationEvent;
 use App\Repository\Intake\MailboxRepository;
 use App\Service\Intake\MailboxEditor;
 use App\Service\Intake\MailboxPoller;
@@ -150,6 +152,23 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
         self::assertFalse(self::getContainer()->get(MailboxTester::class)->test($mailbox)->ok);
     }
 
+    public function testSaysOnceWhenAMailboxStartsFailingAndWhenItRecovers(): void
+    {
+        $this->entityManager->createQuery('DELETE FROM '.Notification::class)->execute();
+        $mailbox = $this->mailbox(password: 'wrong');
+
+        for ($i = 0; $i < NotificationEvent::MAILBOX_FAILING_AFTER + 1; ++$i) {
+            $this->poller()->poll($mailbox);
+        }
+        self::assertSame([NotificationEvent::MAILBOX_FAILING], $this->notificationEvents());
+
+        self::getContainer()->get(MailboxEditor::class)->update($mailbox, new MailboxInput(password: self::PASSWORD));
+        $result = $this->poller()->poll($mailbox);
+
+        self::assertNull($result->error);
+        self::assertSame([NotificationEvent::MAILBOX_FAILING, NotificationEvent::MAILBOX_RECOVERED], $this->notificationEvents());
+    }
+
     public function testATestSeesTheFolders(): void
     {
         $result = self::getContainer()->get(MailboxTester::class)->test($this->mailbox());
@@ -177,6 +196,16 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
         self::getContainer()->get(MailboxRepository::class)->save($mailbox);
 
         return $mailbox;
+    }
+
+    /**
+     * @return list<NotificationEvent>
+     */
+    private function notificationEvents(): array
+    {
+        $notifications = $this->entityManager->getRepository(Notification::class)->findBy([], ['createdAt' => 'ASC', 'id' => 'ASC']);
+
+        return array_map(static fn (Notification $notification): NotificationEvent => $notification->getEvent(), $notifications);
     }
 
     private function poller(): MailboxPoller

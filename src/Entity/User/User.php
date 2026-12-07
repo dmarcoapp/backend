@@ -55,9 +55,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, EntityI
     #[ORM\Column(options: ['default' => true])]
     private bool $unusualNewLoginNotificationEnabled = true;
 
-    #[ORM\Column(options: ['default' => true])]
-    private bool $weeklyOverviewNotificationEnabled = true;
-
     /**
      * Goes up whenever every session of the account is to end. Each access
      * token carries the value it was issued under, see SessionVersionClaim.
@@ -210,18 +207,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface, EntityI
     public function setUnusualNewLoginNotificationEnabled(bool $unusualNewLoginNotificationEnabled): static
     {
         $this->unusualNewLoginNotificationEnabled = $unusualNewLoginNotificationEnabled;
-
-        return $this;
-    }
-
-    public function isWeeklyOverviewNotificationEnabled(): bool
-    {
-        return $this->weeklyOverviewNotificationEnabled;
-    }
-
-    public function setWeeklyOverviewNotificationEnabled(bool $weeklyOverviewNotificationEnabled): static
-    {
-        $this->weeklyOverviewNotificationEnabled = $weeklyOverviewNotificationEnabled;
 
         return $this;
     }

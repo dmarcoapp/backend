@@ -67,12 +67,13 @@ Services in the Docker stack:
 - One operator account, created from the command line, with login, refresh
   tokens, and logout
 - Optional two-factor authentication with an authenticator app
-- Dashboard, notification settings, platform settings, and sender blocklist
-  APIs
+- Dashboard, notification, platform settings, and sender blocklist APIs
+- Notifications kept for the dashboard, and sent on by kind to email, ntfy,
+  Discord, or a signed webhook
 - Settings that are not infrastructure kept in the database, with the secrets
   among them encrypted
 - Scheduled mailbox reads, DNS checks of the domains reports name, deletion of
-  reports past the retention window, the weekly overview email, and cleanup
+  reports past the retention window, the weekly overview, and cleanup
 
 ## Requirements
 
@@ -314,6 +315,78 @@ Each client address gets 600 requests an hour to the MCP endpoint, counted
 before the token is checked, and the token endpoint shares that count.
 Registration takes 20 an hour from one address, an IPv6 `/64` counting as one,
 and 100 an hour in all.
+
+## Notifications
+
+Everything DMARCo has to say is kept as a notification, listed through
+`/v1/notifications` and kept for a year. `/v1/notifications/summary` counts the
+unseen ones, which the dashboard shows as a badge, and returns the account
+security notifications still waiting for a confirmation.
+
+| Kind | When |
+| --- | --- |
+| `weekly_overview` | Every Tuesday, about the week before |
+| `mailbox_failing` | A mailbox failed to be read three times in a row |
+| `mailbox_recovered` | A mailbox that kept failing was read again |
+| `domain_inactive` | A domain had no DNS records on three checks over three days |
+| `login_unusual` | A sign-in with the password from an address the account has not used before |
+| `password_changed` | The password was changed |
+| `two_factor_enabled`, `two_factor_disabled` | The authenticator app was turned on or off |
+
+Channels send the first four kinds on, each the kinds ticked for it. They are
+managed through `/v1/platform/notifications/channels`, and
+`/v1/platform/notifications/channels/{id}/test` sends a sample right away:
+
+- Email, to the account's address or another one, when outgoing mail is set up
+- [ntfy](https://ntfy.sh), on ntfy.sh or your own server, with an access token
+  or a username and password if the topic needs one
+- Discord, through a channel's webhook URL
+- A webhook of your own, signed with a secret if you give one
+
+The settings of every channel but email to the account's address are stored
+encrypted with `APP_ENCRYPTION_KEY`, so they need it. Sending happens on the
+worker. A service that is busy or out of reach is tried four times in all, over
+about 35 minutes, and the outcome is kept on the notification and on the
+channel.
+
+The account security kinds never go to a channel, which may be shared. They are
+emailed to the account's address, when outgoing mail is set up, and stay in
+front of the operator on the dashboard until confirmed through
+`/v1/notifications/{id}/acknowledge`. A sign-in from a new address can only be
+confirmed by a sign-in that started before it, so a stolen password cannot
+clear its own trace: every access token carries the id of the sign-in it
+belongs to, a UUIDv7 kept through refreshes, in its `sid` claim. A token
+refresh is not a sign-in, and raises nothing.
+
+A webhook gets a `POST` with a JSON body:
+
+```json
+{
+  "body": "DMARCo failed to read it 3 times in a row. ...",
+  "createdAt": "2026-12-07T20:03:27+00:00",
+  "event": "mailbox_failing",
+  "facts": [{"label": "Mailbox", "value": "Reports"}],
+  "id": "01a2521a-a48c-788c-95a8-f3982db08887",
+  "severity": "warning",
+  "title": "Mailbox \"Reports\" cannot be read",
+  "url": "https://dmarc.example.com/platform?tab=intake",
+  "version": 1
+}
+```
+
+`severity` is `info`, `warning`, or `critical`. A test from the dashboard says
+`test` as its `event`. The headers name the event in `X-DMARCo-Event` and the
+notification in `X-DMARCo-Delivery`, the same on every retry. With a secret,
+`X-DMARCo-Signature` is `sha256=` and the hex HMAC-SHA256 of the
+`X-DMARCo-Timestamp` value, a period, and the raw body. Check it against the
+raw body, and refuse old timestamps:
+
+```php
+$expected = 'sha256='.hash_hmac('sha256', $timestamp.'.'.$body, $secret);
+$valid = hash_equals($expected, $signature) && abs(time() - (int) $timestamp) < 300;
+```
+
+Any `2xx` answer counts as delivered. Redirects are not followed.
 
 ## Production
 

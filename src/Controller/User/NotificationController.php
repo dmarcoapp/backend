@@ -6,7 +6,11 @@ namespace App\Controller\User;
 
 use App\DTO\Input\User\Notifications;
 use App\DTO\Output\User\NotificationsApi;
+use App\Entity\Notification\NotificationChannel;
 use App\Entity\User\User;
+use App\Enum\Notification\NotificationChannelType;
+use App\Enum\Notification\NotificationEvent;
+use App\Repository\Notification\NotificationChannelRepository;
 use App\Repository\User\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Nelmio\ApiDocBundle\Attribute\Model;
@@ -20,6 +24,11 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfonycasts\MicroMapper\MicroMapperInterface;
 
+/**
+ * The notification switches as they were before channels. The sign-in alert
+ * switch still lives here; the weekly overview switch now turns the weekly
+ * overview on or off for the email channels. Kept for dashboards before 0.10.
+ */
 #[IsGranted('ROLE_USER')]
 final class NotificationController extends AbstractController
 {
@@ -27,6 +36,7 @@ final class NotificationController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly UserRepository $userRepository,
         private readonly MicroMapperInterface $microMapper,
+        private readonly NotificationChannelRepository $channels,
     ) {}
 
     #[OA\Response(
@@ -70,12 +80,33 @@ final class NotificationController extends AbstractController
         }
 
         if (null !== $input->weeklyOverviewNotificationEnabled) {
-            $user->setWeeklyOverviewNotificationEnabled($input->weeklyOverviewNotificationEnabled);
+            $this->setWeeklyByEmail($input->weeklyOverviewNotificationEnabled);
         }
 
         $this->entityManager->flush();
 
         return new JsonResponse($this->microMapper->map($user, NotificationsApi::class));
+    }
+
+    private function setWeeklyByEmail(bool $enabled): void
+    {
+        $emailChannels = $this->channels->findByType(NotificationChannelType::EMAIL);
+        if ([] === $emailChannels && $enabled) {
+            $channel = new NotificationChannel(NotificationChannelType::EMAIL, 'Email');
+            $this->entityManager->persist($channel);
+            $emailChannels = [$channel];
+        }
+
+        foreach ($emailChannels as $channel) {
+            $events = array_values(array_filter(
+                $channel->getEvents(),
+                static fn (NotificationEvent $event): bool => NotificationEvent::WEEKLY_OVERVIEW !== $event,
+            ));
+            if ($enabled) {
+                $events[] = NotificationEvent::WEEKLY_OVERVIEW;
+            }
+            $channel->setEvents($events);
+        }
     }
 
     private function getManagedUser(User $user): User

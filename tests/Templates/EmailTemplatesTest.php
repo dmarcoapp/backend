@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Templates;
 
+use App\Entity\Notification\Notification;
+use App\Enum\Notification\NotificationEvent;
+use App\Enum\Notification\NotificationSeverity;
 use App\DTO\Output\User\WeeklyOverview\WeeklyOverview;
 use App\Tests\Api\ApiTestCase;
 use App\Tests\Service\User\DMARC\WeeklyOverviewFixture;
@@ -33,12 +36,13 @@ final class EmailTemplatesTest extends ApiTestCase
         yield 'password changed' => ['user/password-change', ['name' => 'Alex'], ['was just changed', 'app:user:reset-password']];
         yield 'two-factor enabled' => ['user/two-factor-enabled', ['name' => 'Alex'], ['authenticator app', 'https://example.test/profile']];
         yield 'two-factor disabled' => ['user/two-factor-disabled', ['name' => 'Alex'], ['no longer uses an authenticator app']];
-        yield 'login notification' => ['user/login-notification', ['name' => 'Alex', 'ip' => '203.0.113.10', 'userAgent' => 'TestAgent/1.0', 'occurredAt' => new \DateTimeImmutable('2026-10-21 08:30:00 UTC')], ['203.0.113.10', 'TestAgent/1.0', '2026-10-21 08:30 UTC', 'https://example.test/notifications']];
+        yield 'login notification' => ['user/login-notification', ['name' => 'Alex', 'ip' => '203.0.113.10', 'userAgent' => 'TestAgent/1.0', 'occurredAt' => new \DateTimeImmutable('2026-10-21 08:30:00 UTC')], ['203.0.113.10', 'TestAgent/1.0', '2026-10-21 08:30 UTC', 'https://example.test/platform?tab=notifications']];
         yield 'weekly overview needing attention' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::needingAttention(), 'recipient' => 'weekly@example.test'], ['NEEDS ATTENTION', '10,649', '1,187 messages failed DMARC', 'carried a valid DKIM signature for mailer.example', '2 addresses, most of them from 198.51.100.10', 'They came from 203.0.113.61', 'started reporting', 'https://example.test/domains/0192e0c4-0000-7000-8000-000000000001', 'compared with Oct 5–11', 'every Tuesday', 'weekly@example.test']];
         yield 'weekly overview without issues' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::healthy(), 'recipient' => 'weekly@example.test'], ['NO ISSUES THIS WEEK', 'nothing that failed it was delivered', 'https://example.test/dashboard']];
         yield 'weekly overview with receiver overrides' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::healthyWithOverrides(), 'recipient' => 'weekly@example.test'], ['NO ISSUES THIS WEEK', 'your policies are enforced', 'Receivers still delivered 12 that failed', 'Based on 57 aggregate reports, compared with Oct 5–11.']];
         yield 'weekly overview of a first week' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::firstWeek(), 'recipient' => 'weekly@example.test'], ['1 message that failed DMARC reached receivers, possibly from subdomains, which its policy leaves open (sp=none).', 'It came from 203.0.113.9.', 'An sp=quarantine policy stops this for subdomains.', 'no reports the week before', 'p=reject, sp=none', 'Based on 1 aggregate report from google.com,']];
         yield 'weekly overview with a blocked service and a quiet domain' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::blockedServiceAndQuietDomain(), 'recipient' => 'weekly@example.test'], ['50 messages failed DMARC and were still delivered, because its policy covers only 25% of mail.', 'Receivers quarantined them.', 'They came from 3 addresses, most of them from 203.0.113.7 (Hosting, Poland).', 'example.net sent no reports.', 'reports covered 500 messages from it', 'p=quarantine, pct=25']];
+        yield 'notification' => ['notification/notification', ['notification' => new Notification(NotificationEvent::DOMAIN_INACTIVE, NotificationSeverity::WARNING, 'example.com is gone from DNS', 'Three checks found nothing.', [['label' => 'Domain', 'value' => 'example.com']], '/domains/example.com')], ['example.com is gone from DNS', 'Three checks found nothing.', 'Domain: example.com', 'https://example.test/domains/example.com', 'https://example.test/platform?tab=notifications']];
         yield 'account email without a name' => ['user/password-change', ['name' => null], ['Hi,']];
         yield 'weekly overview without reports' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::withoutReports(), 'recipient' => 'weekly@example.test'], ['NO REPORTS THIS WEEK', 'rua=mailto:postbox-token@aggregate-reports.example.test']];
     }

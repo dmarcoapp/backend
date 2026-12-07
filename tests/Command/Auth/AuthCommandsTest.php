@@ -32,6 +32,9 @@ use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Uid\Uuid;
+use App\Security\Authentication\SignInSession;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * @internal
@@ -326,6 +329,7 @@ final class AuthCommandsTest extends ApiIntegrationTestCase
             $this->createStub(RefreshTokenGeneratorInterface::class),
             $this->createStub(RefreshTokenManagerInterface::class),
             2592000,
+            new SignInSession(new RequestStack(), new TokenStorage(), 2592000),
         );
     }
 }
