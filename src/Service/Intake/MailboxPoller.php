@@ -234,8 +234,9 @@ final readonly class MailboxPoller
             return;
         }
 
-        if (!$this->xmlProcessor->validate($xml)) {
-            $this->skip($mailbox, $result, $uid, 'Skipped an attachment that is not a valid DMARC aggregate report.');
+        $problem = $this->xmlProcessor->problem($xml);
+        if (null !== $problem) {
+            $this->skip($mailbox, $result, $uid, 'Skipped an attachment that is not a readable DMARC aggregate report: '.$problem);
 
             return;
         }

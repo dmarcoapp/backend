@@ -130,6 +130,19 @@ final class ReportUploadTest extends ApiIntegrationTestCase
         self::assertArrayHasKey('error', json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR));
     }
 
+    public function testSaysWhyAReportCannotBeRead(): void
+    {
+        $withoutReportId = (string) preg_replace('#<report_id>.*?</report_id>#s', '', $this->report('no-id'));
+
+        $response = $this->upload($withoutReportId, $this->token());
+
+        self::assertSame(422, $response->getStatusCode());
+        self::assertSame(
+            ['error' => 'The file is not a readable DMARC aggregate report: The report has no <report_id>.'],
+            json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR),
+        );
+    }
+
     public function testThrottlesBeforeTheKeyIsChecked(): void
     {
         $response = $this->upload($this->report('throttled'), null, function (ContainerInterface $container): void {

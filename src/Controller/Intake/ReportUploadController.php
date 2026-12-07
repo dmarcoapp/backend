@@ -84,8 +84,9 @@ final class ReportUploadController extends AbstractController
         }
 
         // Checked now as well as later, so the uploader learns it right away.
-        if (!$this->xmlProcessor->validate($xml)) {
-            return new JsonResponse(['error' => 'The file is not a valid DMARC aggregate report.'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        $problem = $this->xmlProcessor->problem($xml);
+        if (null !== $problem) {
+            return new JsonResponse(['error' => 'The file is not a readable DMARC aggregate report: '.$problem], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $outcome = $this->ingestor->ingest(new IncomingReport(

@@ -42,16 +42,25 @@ final readonly class ReportXMLProcessor
 
     public function validate(string $xmlContent): bool
     {
+        return null === $this->problem($xmlContent);
+    }
+
+    /**
+     * Why the report cannot be read, in words fit for the dashboard, or null
+     * when it can.
+     */
+    public function problem(string $xmlContent): ?string
+    {
         try {
             $this->read($xmlContent);
 
-            return true;
+            return null;
         } catch (ReportXMLException $e) {
             $this->logger->error('DMARC report XML cannot be read.', [
                 'reason' => $e->getMessage(),
             ]);
 
-            return false;
+            return $e->getMessage();
         }
     }
 
