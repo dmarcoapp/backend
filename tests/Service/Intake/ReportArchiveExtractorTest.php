@@ -29,6 +29,12 @@ final class ReportArchiveExtractorTest extends TestCase
         self::assertSame(self::XML, new ReportArchiveExtractor()->extract((string) gzencode(self::XML)));
     }
 
+    public function testUnpacksGzipFollowedByALineBreak(): void
+    {
+        // Some reporters write a line break after the gzip stream.
+        self::assertSame(self::XML, new ReportArchiveExtractor()->extract(gzencode(self::XML)."\r\n"));
+    }
+
     public function testUnpacksZip(): void
     {
         $zip = self::zip(['google.com!example.com!1700000000!1700086400.xml' => self::XML]);

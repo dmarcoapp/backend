@@ -99,13 +99,7 @@ final readonly class ReportArchiveExtractor
 
         $xml = '';
         $length = strlen($content);
-        for ($offset = 0; $offset < $length; $offset += self::CHUNK_BYTES) {
-            // Past the end of the stream, inflate would quietly start over on
-            // whatever follows, so a second member or junk is refused.
-            if (ZLIB_STREAM_END === inflate_get_status($context)) {
-                throw new ReportArchiveException('The gzip file goes on after the report.');
-            }
-
+        for ($offset = 0; $offset < $length && ZLIB_STREAM_END !== inflate_get_status($context); $offset += self::CHUNK_BYTES) {
             // inflate_add warns as well as returning false on data that is not gzip.
             $chunk = @inflate_add($context, substr($content, $offset, self::CHUNK_BYTES), ZLIB_SYNC_FLUSH);
             if (false === $chunk) {
@@ -121,7 +115,12 @@ final readonly class ReportArchiveExtractor
         if (ZLIB_STREAM_END !== inflate_get_status($context)) {
             throw new ReportArchiveException('The gzip file is truncated.');
         }
-        if (inflate_get_read_len($context) !== $length) {
+
+        // Past the end of the stream, inflate would quietly start over on
+        // whatever follows, so a second member or junk is refused. A line
+        // break, which some reporters write after the stream, is no more
+        // than the end of the attachment.
+        if ('' !== trim(substr($content, inflate_get_read_len($context)), " \t\r\n\0")) {
             throw new ReportArchiveException('The gzip file goes on after the report.');
         }
 
