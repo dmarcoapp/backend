@@ -200,10 +200,7 @@ final readonly class MailboxPoller
         }
 
         try {
-            $attachments = array_values(array_filter(
-                $message->attachments(),
-                static fn ($attachment): bool => ReportArchiveExtractor::isReportCandidate($attachment->filename(), $attachment->contentType()),
-            ));
+            $attachments = ReportAttachmentFinder::find($message);
         } catch (\Throwable $e) {
             $this->logger->info('A message in a mailbox could not be parsed.', ['exception' => $e, 'uid' => $uid]);
             $this->skip($mailbox, $result, $uid, 'Skipped a message that could not be read.');
@@ -224,7 +221,7 @@ final readonly class MailboxPoller
             return;
         }
 
-        $attachment = $attachments[0];
+        ['attachment' => $attachment, 'message' => $carrier] = $attachments[0];
 
         try {
             $xml = $this->extractor->extract($attachment->contents());
@@ -243,8 +240,10 @@ final readonly class MailboxPoller
 
         $outcome = $this->ingestor->ingest(new IncomingReport(
             source: ReportSource::MAILBOX,
-            messageId: $message->messageId() ?? sprintf('<imap-%s-%d-%d@dmarco>', $mailbox->getId()->toRfc4122(), $uidValidity, $uid),
-            fromAddress: $message->from()?->email() ?? 'unknown',
+            // A forwarded report is known by the reporter's own message, so a
+            // copy that also arrived directly is recognized.
+            messageId: $carrier->messageId() ?? $message->messageId() ?? sprintf('<imap-%s-%d-%d@dmarco>', $mailbox->getId()->toRfc4122(), $uidValidity, $uid),
+            fromAddress: $carrier->from()?->email() ?? $message->from()?->email() ?? 'unknown',
             toAddress: $mailbox->getReportAddress() ?? ($message->to()[0] ?? null)?->email() ?? $mailbox->getUsername(),
             filename: $attachment->filename() ?? 'report.xml',
             xml: $xml,
