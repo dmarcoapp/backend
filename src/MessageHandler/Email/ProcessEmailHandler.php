@@ -60,7 +60,7 @@ final readonly class ProcessEmailHandler
             throw new UnrecoverableMessageHandlingException('Email attachment filename is missing.');
         }
 
-        $extension = new ByteString($attachmentFilename)->afterLast('.')->toString();
+        $extension = new ByteString($attachmentFilename)->afterLast('.')->lower()->toString();
         if (!in_array($extension, self::SUPPORTED_EXTENSIONS, true)) {
             $this->logger->error('Unsupported attachment extension.', [
                 'extension' => $extension,

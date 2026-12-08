@@ -282,6 +282,27 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
         self::assertNotNull($emailRepository->find($first->getId()));
     }
 
+    public function testInvokeReadsAnAttachmentNamedInUpperCase(): void
+    {
+        $emailRepository = self::getContainer()->get(EmailRepository::class);
+        $reportRepository = self::getContainer()->get(ReportRepository::class);
+        $messageBus = $this->createMock(MessageBusInterface::class);
+
+        $email = $this->createEmail('REPORT.XML', $this->validXml());
+        $emailRepository->save($email);
+
+        $messageBus
+            ->expects(self::once())
+            ->method('dispatch')
+            ->willReturnCallback(static fn (ProcessReport $message): Envelope => new Envelope($message))
+        ;
+
+        $handler = $this->createHandler($emailRepository, $messageBus, $this->createStub(LoggerInterface::class));
+        $handler(new ProcessEmail($email->getId()->toRfc4122()));
+
+        self::assertNotNull($reportRepository->findOneBy(['email' => $email]));
+    }
+
     public function testInvokeLogsWhenExtensionUnsupported(): void
     {
         $emailRepository = self::getContainer()->get(EmailRepository::class);
