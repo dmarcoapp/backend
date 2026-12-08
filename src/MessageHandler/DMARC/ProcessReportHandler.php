@@ -159,7 +159,9 @@ final readonly class ProcessReportHandler
                     implode('/', array_map(fn (Spf $spf) => $spf->getDomain(), $spfAuthResultDTO))
                 ))
                 ->setHeaderFrom(self::column($feedbackRecordDTO->getIdentifiers()->getHeaderFrom()))
-                ->setEnvelopeFrom(self::column($feedbackRecordDTO->getIdentifiers()->getEnvelopeFrom()))
+                ->setEnvelopeFrom(self::column(
+                    $feedbackRecordDTO->getIdentifiers()->getEnvelopeFrom() ?? self::envelopeSenderDomain($spfAuthResultDTO)
+                ))
                 ->setOverrideReasons(array_map(
                     static fn (PolicyOverrideReason $reason): array => ['type' => $reason->getType(), 'comment' => $reason->getComment()],
                     $policyEvaluatedDTO->getReasons(),
@@ -226,6 +228,23 @@ final readonly class ProcessReportHandler
     private static function column(?string $value): ?string
     {
         return null === $value ? null : mb_substr($value, 0, 255);
+    }
+
+    /**
+     * The envelope sender's domain, from the SPF result for it, for a
+     * record whose reporter left <envelope_from> out. A HELO result names a
+     * server, not the sender, so it does not stand in.
+     *
+     * @param array<Spf> $results
+     */
+    private static function envelopeSenderDomain(array $results): ?string
+    {
+        $result = self::envelopeSpf($results);
+        if (null === $result || 'helo' === $result->getScope()) {
+            return null;
+        }
+
+        return strtolower($result->getDomain());
     }
 
     /**

@@ -406,6 +406,46 @@ XML));
         self::assertSame('mx.example.net/bounces.example.com', $records[0]->getSpfDomain());
     }
 
+    public function testInvokeFillsTheEnvelopeSenderFromItsSpfResult(): void
+    {
+        $report = $this->createReportWithXml($this->rfc9990Xml(<<<'XML'
+<spf>
+  <domain>mx.example.net</domain>
+  <scope>helo</scope>
+  <result>pass</result>
+</spf>
+<spf>
+  <domain>Bounces.Example.com</domain>
+  <scope>mfrom</scope>
+  <result>fail</result>
+</spf>
+XML));
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+        self::assertCount(1, $records);
+        // No <envelope_from>: the envelope sender's SPF result names its domain.
+        self::assertSame('bounces.example.com', $records[0]->getEnvelopeFrom());
+    }
+
+    public function testInvokeDoesNotTakeAHeloResultForTheEnvelopeSender(): void
+    {
+        $report = $this->createReportWithXml($this->rfc9990Xml(<<<'XML'
+<spf>
+  <domain>mx.example.net</domain>
+  <scope>helo</scope>
+  <result>pass</result>
+</spf>
+XML));
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+        self::assertCount(1, $records);
+        self::assertNull($records[0]->getEnvelopeFrom());
+    }
+
     public function testInvokeCutsManyDkimSignaturesToTheirColumns(): void
     {
         $signatures = '';
