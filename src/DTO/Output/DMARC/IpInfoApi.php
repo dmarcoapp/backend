@@ -13,4 +13,13 @@ final class IpInfoApi
     public ?string $orgAbuseEmail = null;
 
     public ?string $orgTechEmail = null;
+
+    /** The source's name in reverse DNS. */
+    public ?string $hostname = null;
+
+    /** Whether the name resolves back to the source address, so it can be trusted. */
+    public bool $hostnameVerified = false;
+
+    /** The sending service a confirmed name belongs to. */
+    public ?string $service = null;
 }

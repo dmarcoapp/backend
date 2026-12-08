@@ -212,6 +212,9 @@ final class McpEndpointTest extends ApiIntegrationTestCase
             'rejected' => 40,
             'dkimDomain' => 'forger.example',
             'spfDomain' => 'forger.example',
+            'hostname' => null,
+            'hostnameVerified' => false,
+            'service' => null,
         ], $senders['senders'][0]);
         self::assertSame(10, $senders['senders'][1]['passed']);
 

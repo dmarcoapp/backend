@@ -155,6 +155,9 @@ final readonly class ProcessReportHandler
                         ->setOrgCountry($lookupResult['country'] ?? null)
                         ->setOrgAbuseEmail($lookupResult['email']['abuse'] ?? null)
                         ->setOrgTechEmail($lookupResult['email']['tech'] ?? null)
+                        ->setHostname(self::column($lookupResult['hostname'] ?? null))
+                        ->setHostnameVerified($lookupResult['hostnameVerified'] ?? false)
+                        ->setService($lookupResult['service'] ?? null)
                     ;
                     $reportRecord->setSourceIpInfo($ipInfo);
                 }

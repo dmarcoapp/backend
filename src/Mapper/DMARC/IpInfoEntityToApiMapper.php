@@ -35,6 +35,9 @@ final readonly class IpInfoEntityToApiMapper implements MapperInterface
         $dto->orgCountry = $entity->getOrgCountry();
         $dto->orgAbuseEmail = $entity->getOrgAbuseEmail();
         $dto->orgTechEmail = $entity->getOrgTechEmail();
+        $dto->hostname = $entity->getHostname();
+        $dto->hostnameVerified = $entity->isHostnameVerified();
+        $dto->service = $entity->getService();
 
         return $dto;
     }

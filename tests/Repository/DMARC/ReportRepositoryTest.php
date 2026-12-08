@@ -92,6 +92,9 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
                         'orgCountry' => 'HU',
                         'orgName' => 'Example Org',
                         'orgTechEmail' => 'tech@example.com',
+                        'hostname' => 'mail.example.org',
+                        'hostnameVerified' => true,
+                        'service' => null,
                     ],
                 ],
             ],
@@ -107,6 +110,9 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
                         'orgCountry' => 'HU',
                         'orgName' => 'Example Org',
                         'orgTechEmail' => 'tech@example.com',
+                        'hostname' => 'mail.example.org',
+                        'hostnameVerified' => true,
+                        'service' => null,
                     ],
                 ],
             ],
@@ -285,6 +291,49 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
         self::assertSame('2024-03-04 00:00', $firstReports['example.org']->format('Y-m-d H:i'));
     }
 
+    public function testNeverShowsANameThatWasNotConfirmedAsConfirmed(): void
+    {
+        $repository = self::getContainer()->get(ReportRepository::class);
+        $report = $this->createReport(
+            domain: 'example.com',
+            begin: new \DateTimeImmutable('2024-01-01 00:00:00', new \DateTimeZone('UTC')),
+            end: new \DateTimeImmutable('2024-01-02 00:00:00', new \DateTimeZone('UTC')),
+            reportingOrganization: 'Example Reporter',
+            sumCount: 2,
+            createdAt: new \DateTimeImmutable('2024-01-01 12:00:00', new \DateTimeZone('UTC')),
+        );
+        // The same address once with a confirmed name, once with a name that
+        // sorts after it and was not confirmed.
+        foreach ([['a8-1.smtp-out.amazonses.com', true, 'Amazon SES'], ['zz.forged.example', false, null]] as [$hostname, $verified, $service]) {
+            $record = new ReportRecord()
+                ->setReport($report)
+                ->setSourceIp('192.0.2.9')
+                ->setSourceIpInfo(new IpInfo()->setHostname($hostname)->setHostnameVerified($verified)->setService($service))
+                ->setCount(1)
+                ->setDisposition(DispositionType::NONE)
+                ->setDkimAlign(DKIMAlign::PASS)
+                ->setSpfAlign(SPFAlign::PASS)
+                ->setDkimAuth('pass')
+                ->setSpfAuth(SPFResult::PASS)
+                ->setSpfDomain('example.com')
+            ;
+            $report->addRecord($record);
+            $this->entityManager->persist($record);
+        }
+        $this->entityManager->flush();
+
+        $period = new \DatePeriod(
+            new \DateTimeImmutable('2024-01-01 00:00:00', new \DateTimeZone('UTC')),
+            new \DateInterval('P1D'),
+            new \DateTimeImmutable('2024-01-03 00:00:00', new \DateTimeZone('UTC')),
+        );
+        $info = $repository->getTopSendersInDatePeriod($period)[0]['sourceIpInfo'];
+
+        self::assertSame('a8-1.smtp-out.amazonses.com', $info['hostname']);
+        self::assertTrue($info['hostnameVerified']);
+        self::assertSame('Amazon SES', $info['service']);
+    }
+
     private function createReport(
         string $domain,
         ?\DateTimeImmutable $begin,
@@ -331,6 +380,8 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
                 ->setOrgCountry('HU')
                 ->setOrgName('Example Org')
                 ->setOrgTechEmail('tech@example.com')
+                ->setHostname('mail.example.org')
+                ->setHostnameVerified(true)
             ;
         }
 

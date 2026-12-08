@@ -8,6 +8,7 @@ use App\Entity\Platform\PlatformSettings;
 use App\Service\IpLookup\CompositeIpLookupService;
 use App\Service\IpLookup\IpWhoisLookupService;
 use App\Service\IpLookup\RdapLookupService;
+use App\Service\IpLookup\SourceHostnameLookup;
 use App\Tests\Support\PlatformSettingsTestFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -28,6 +29,7 @@ final class CompositeIpLookupServiceTest extends TestCase
             new RdapLookupService(new MockHttpClient()),
             new ArrayAdapter(),
             PlatformSettingsTestFactory::provider(),
+            self::noHostnames(),
         );
 
         $this->expectException(\InvalidArgumentException::class);
@@ -87,6 +89,7 @@ final class CompositeIpLookupServiceTest extends TestCase
             new RdapLookupService($rdapClient),
             new ArrayAdapter(),
             PlatformSettingsTestFactory::provider(),
+            self::noHostnames(),
         );
 
         $result = $service->lookup('192.0.2.1');
@@ -146,6 +149,7 @@ final class CompositeIpLookupServiceTest extends TestCase
             new RdapLookupService($rdapClient),
             $cache,
             PlatformSettingsTestFactory::provider(),
+            self::noHostnames(),
         );
 
         $first = $service->lookup('198.51.100.10');
@@ -166,6 +170,7 @@ final class CompositeIpLookupServiceTest extends TestCase
             new RdapLookupService($rdapClient),
             new ArrayAdapter(),
             PlatformSettingsTestFactory::provider(new PlatformSettings('token')->setIpLookupEnabled(false)),
+            self::noHostnames(),
         );
 
         self::assertSame([
@@ -175,6 +180,9 @@ final class CompositeIpLookupServiceTest extends TestCase
                 'abuse' => null,
                 'tech' => null,
             ],
+            'hostname' => null,
+            'hostnameVerified' => false,
+            'service' => null,
         ], $service->lookup('192.0.2.1'));
         self::assertSame(0, $ipWhoisClient->getRequestsCount());
         self::assertSame(0, $rdapClient->getRequestsCount());
@@ -196,11 +204,36 @@ final class CompositeIpLookupServiceTest extends TestCase
             new RdapLookupService($rdapClient),
             new ArrayAdapter(),
             PlatformSettingsTestFactory::provider(),
+            self::noHostnames(),
         );
 
         self::assertNull($service->lookup('192.0.2.1')['name']);
         // Asked again, not answered from the cache.
         self::assertSame('Google LLC', $service->lookup('192.0.2.1')['name']);
         self::assertSame(2, $ipWhoisClient->getRequestsCount());
+    }
+
+    public function testLookupAddsTheSourceHostname(): void
+    {
+        $service = new CompositeIpLookupService(
+            new IpWhoisLookupService(new MockHttpClient([new MockResponse('{"success":false}')])),
+            new RdapLookupService(new MockHttpClient([new MockResponse('{"services":[]}')])),
+            new ArrayAdapter(),
+            PlatformSettingsTestFactory::provider(),
+            new SourceHostnameLookup(new ArrayAdapter(), static fn (string $name, int $type): array => DNS_PTR === $type
+                ? [['target' => 'a8-1.smtp-out.amazonses.com']]
+                : [['ip' => '192.0.2.1']]),
+        );
+
+        $result = $service->lookup('192.0.2.1');
+
+        self::assertSame('a8-1.smtp-out.amazonses.com', $result['hostname'] ?? null);
+        self::assertTrue($result['hostnameVerified'] ?? null);
+        self::assertSame('Amazon SES', $result['service'] ?? null);
+    }
+
+    private static function noHostnames(): SourceHostnameLookup
+    {
+        return new SourceHostnameLookup(new ArrayAdapter(), static fn (): array => []);
     }
 }

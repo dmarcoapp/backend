@@ -21,6 +21,22 @@ class IpInfo
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $orgTechEmail = null;
 
+    /** The source's name in reverse DNS. */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $hostname = null;
+
+    /**
+     * Whether the name resolves back to the source address. Nullable only
+     * because a record without its source's details stores the embedded
+     * columns as null.
+     */
+    #[ORM\Column(nullable: true, options: ['default' => false])]
+    private ?bool $hostnameVerified = false;
+
+    /** The sending service a confirmed name belongs to. */
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $service = null;
+
     public function getOrgName(): ?string
     {
         return $this->orgName;
@@ -65,6 +81,42 @@ class IpInfo
     public function setOrgTechEmail(?string $orgTechEmail): static
     {
         $this->orgTechEmail = $orgTechEmail;
+
+        return $this;
+    }
+
+    public function getHostname(): ?string
+    {
+        return $this->hostname;
+    }
+
+    public function setHostname(?string $hostname): static
+    {
+        $this->hostname = $hostname;
+
+        return $this;
+    }
+
+    public function isHostnameVerified(): bool
+    {
+        return true === $this->hostnameVerified;
+    }
+
+    public function setHostnameVerified(bool $hostnameVerified): static
+    {
+        $this->hostnameVerified = $hostnameVerified;
+
+        return $this;
+    }
+
+    public function getService(): ?string
+    {
+        return $this->service;
+    }
+
+    public function setService(?string $service): static
+    {
+        $this->service = $service;
 
         return $this;
     }

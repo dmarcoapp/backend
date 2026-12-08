@@ -66,6 +66,9 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
                 'abuse' => 'abuse@example.com',
                 'tech' => 'tech@example.com',
             ],
+            'hostname' => 'a8-1.smtp-out.amazonses.com',
+            'hostnameVerified' => true,
+            'service' => 'Amazon SES',
         ]);
 
         $handler = new ProcessReportHandler(
@@ -104,6 +107,9 @@ final class ProcessReportHandlerTest extends ApiIntegrationTestCase
         self::assertSame('example.com', $record->getSpfDomain());
         self::assertSame('Example Org', $record->getSourceIpInfo()?->getOrgName());
         self::assertSame('HU', $record->getSourceIpInfo()?->getOrgCountry());
+        self::assertSame('a8-1.smtp-out.amazonses.com', $record->getSourceIpInfo()?->getHostname());
+        self::assertTrue($record->getSourceIpInfo()?->isHostnameVerified());
+        self::assertSame('Amazon SES', $record->getSourceIpInfo()?->getService());
     }
 
     public function testInvokeDropsACopyStoredBeforeCopiesWereRecognized(): void

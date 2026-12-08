@@ -107,7 +107,7 @@ final readonly class McpServerFactory
                 [$this->tools, 'listSenders'],
                 name: 'list_senders',
                 title: 'Senders of a domain',
-                description: sprintf('Lists the IP addresses that sent mail as a domain in the last days, the largest first (at most %d), with their network owner and country, how many messages passed DMARC, passed DKIM or SPF alignment, and were delivered, quarantined or rejected.', DmarcTools::MAX_SENDERS),
+                description: sprintf('Lists the IP addresses that sent mail as a domain in the last days, the largest first (at most %d), with their network owner and country, their reverse DNS name (hostnameVerified when it resolves back to the address, and then the sending service when it is a known one), how many messages passed DMARC, passed DKIM or SPF alignment, and were delivered, quarantined or rejected.', DmarcTools::MAX_SENDERS),
                 annotations: $readOnly,
             )
             ->addTool(

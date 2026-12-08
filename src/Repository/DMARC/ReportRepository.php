@@ -28,6 +28,18 @@ class ReportRepository extends ServiceEntityRepository
 {
     use PaginationAwareTrait;
 
+    /**
+     * A source's reverse DNS name, whether it resolves back, and its sending
+     * service, for a query grouped by source. A confirmed name is taken
+     * apart from the others, so that it is never shown with a name that was
+     * not confirmed.
+     */
+    private const array SOURCE_NAME_SELECTS = [
+        "MAX(CASE WHEN rr.sourceIpInfo.hostnameVerified = true THEN rr.sourceIpInfo.hostname ELSE '' END) AS verifiedHostname",
+        'MAX(rr.sourceIpInfo.hostname) AS hostname',
+        'MAX(rr.sourceIpInfo.service) AS service',
+    ];
+
     // A report belongs to the period it begins in, the same day the charts
     // put it on. Reports do not all run midnight to midnight UTC, and one
     // that crosses the end of a period is still counted, once.
@@ -360,7 +372,7 @@ class ReportRepository extends ServiceEntityRepository
      * DMARC, and through which of DKIM and SPF. Passing through neither tells
      * a forger, or a service that still has to be set up, from the rest.
      *
-     * @return list<array{sourceIp: string, orgName: ?string, orgCountry: ?string, messages: int, passed: int, dkimAligned: int, spfAligned: int, delivered: int, quarantined: int, rejected: int, dkimDomain: ?string, spfDomain: ?string}>
+     * @return list<array{sourceIp: string, orgName: ?string, orgCountry: ?string, messages: int, passed: int, dkimAligned: int, spfAligned: int, delivered: int, quarantined: int, rejected: int, dkimDomain: ?string, spfDomain: ?string, hostname: ?string, hostnameVerified: bool, service: ?string}>
      */
     public function getSendersForDomain(string $domain, \DatePeriod $period, int $limit = 50): array
     {
@@ -378,6 +390,7 @@ class ReportRepository extends ServiceEntityRepository
                 'SUM(CASE WHEN rr.disposition = :reject THEN rr.count ELSE 0 END) AS rejected',
                 'MAX(rr.dkimDomain) AS dkimDomain',
                 'MAX(rr.spfDomain) AS spfDomain',
+                ...self::SOURCE_NAME_SELECTS,
             )
             ->andWhere('LOWER(r.domain) = :domain')
             ->groupBy('rr.sourceIp')
@@ -404,6 +417,7 @@ class ReportRepository extends ServiceEntityRepository
                 'rejected' => (int) $row['rejected'],
                 'dkimDomain' => null === $row['dkimDomain'] || '' === $row['dkimDomain'] ? null : (string) $row['dkimDomain'],
                 'spfDomain' => null === $row['spfDomain'] || '' === $row['spfDomain'] ? null : (string) $row['spfDomain'],
+                ...self::sourceName($row),
             ],
             $queryBuilder->getQuery()->getArrayResult(),
         );
@@ -568,6 +582,7 @@ class ReportRepository extends ServiceEntityRepository
                 'MAX(rr.sourceIpInfo.orgCountry) AS orgCountry',
                 'MAX(rr.sourceIpInfo.orgName) AS orgName',
                 'MAX(rr.sourceIpInfo.orgTechEmail) AS orgTechEmail',
+                ...self::SOURCE_NAME_SELECTS,
             )
             ->andWhere('NOT ('.self::ALIGNED.')')
             ->groupBy('rr.sourceIp')
@@ -584,6 +599,7 @@ class ReportRepository extends ServiceEntityRepository
                     'orgCountry' => $offender['orgCountry'] ?? null,
                     'orgName' => $offender['orgName'] ?? null,
                     'orgTechEmail' => $offender['orgTechEmail'] ?? null,
+                    ...self::sourceName($offender),
                 ],
             ],
             $topOffendingIpsQueryBuilder->getQuery()->getArrayResult(),
@@ -609,6 +625,7 @@ class ReportRepository extends ServiceEntityRepository
                 'MAX(rr.sourceIpInfo.orgCountry) AS orgCountry',
                 'MAX(rr.sourceIpInfo.orgName) AS orgName',
                 'MAX(rr.sourceIpInfo.orgTechEmail) AS orgTechEmail',
+                ...self::SOURCE_NAME_SELECTS,
             )
             ->from(ReportRecord::class, 'rr')
             ->where($topSendingIpsQueryBuilder->expr()->in('rr.report', $affectedReportsQueryBuilder->getDQL()))
@@ -628,6 +645,7 @@ class ReportRepository extends ServiceEntityRepository
                     'orgCountry' => $sender['orgCountry'] ?? null,
                     'orgName' => $sender['orgName'] ?? null,
                     'orgTechEmail' => $sender['orgTechEmail'] ?? null,
+                    ...self::sourceName($sender),
                 ],
             ],
             $topSendingIpsQueryBuilder->getQuery()->getArrayResult(),
@@ -743,5 +761,28 @@ class ReportRepository extends ServiceEntityRepository
             ->setParameter('startDate', $period->getStartDate())
             ->setParameter('endDate', $period->getEndDate())
         ;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return array{hostname: ?string, hostnameVerified: bool, service: ?string}
+     */
+    private static function sourceName(array $row): array
+    {
+        $verified = is_string($row['verifiedHostname'] ?? null) && '' !== $row['verifiedHostname'] ? $row['verifiedHostname'] : null;
+        if (null !== $verified) {
+            return [
+                'hostname' => $verified,
+                'hostnameVerified' => true,
+                'service' => is_string($row['service'] ?? null) && '' !== $row['service'] ? $row['service'] : null,
+            ];
+        }
+
+        return [
+            'hostname' => is_string($row['hostname'] ?? null) && '' !== $row['hostname'] ? $row['hostname'] : null,
+            'hostnameVerified' => false,
+            'service' => null,
+        ];
     }
 }

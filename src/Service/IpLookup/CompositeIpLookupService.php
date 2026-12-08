@@ -19,6 +19,7 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
         private RdapLookupService $rdapLookup,
         private CacheInterface $ipLookupCachePool,
         private PlatformSettingsProvider $settings,
+        private SourceHostnameLookup $hostnameLookup,
         private LoggerInterface $logger = new NullLogger(),
     ) {}
 
@@ -29,9 +30,9 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
             throw new \InvalidArgumentException('Invalid IP address');
         }
 
-        // A lookup sends the address to ipwho.is and to the regional internet
-        // registry that holds it. Switched off, nothing leaves the server and
-        // records keep the bare address.
+        // A lookup sends the address to ipwho.is, to the regional internet
+        // registry that holds it, and to DNS for its name. Switched off,
+        // nothing leaves the server and records keep the bare address.
         if (!$this->settings->ipLookupEnabled()) {
             return [
                 'name' => null,
@@ -40,12 +41,15 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
                     'abuse' => null,
                     'tech' => null,
                 ],
+                'hostname' => null,
+                'hostnameVerified' => false,
+                'service' => null,
             ];
         }
 
         $cacheKey = 'ip_lookup_composite_'.md5($ip);
 
-        return $this->ipLookupCachePool->get($cacheKey, function (ItemInterface $item, bool &$save) use ($ip) {
+        $owner = $this->ipLookupCachePool->get($cacheKey, function (ItemInterface $item, bool &$save) use ($ip) {
             $item->expiresAfter(self::CACHE_TTL);
 
             // A service that cannot answer now leaves its part empty, and the
@@ -62,6 +66,8 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
                 ],
             ];
         });
+
+        return [...$owner, ...$this->hostnameLookup->lookup($ip)];
     }
 
     /**

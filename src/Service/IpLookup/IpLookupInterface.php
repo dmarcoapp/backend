@@ -13,7 +13,10 @@ interface IpLookupInterface
      *     email: array{
      *         abuse: null|string,
      *         tech: null|string
-     *     }
+     *     },
+     *     hostname?: null|string,
+     *     hostnameVerified?: bool,
+     *     service?: null|string
      * }
      */
     public function lookup(string $ip): array;
