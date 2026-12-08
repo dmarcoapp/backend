@@ -89,6 +89,47 @@ final class ProcessDomainHandlerTest extends ApiIntegrationTestCase
         self::assertNull($domain->isConfiguredCorrectly());
     }
 
+    public function testARemovedDmarcRecordIsNoLongerShown(): void
+    {
+        $domain = new Domain('removed.example')
+            ->setDmarcRecord('v=DMARC1; p=reject')
+            ->setProtectionLevel(ProtectionLevel::STRONG)
+            ->setIsConfiguredCorrectly(true)
+        ;
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        // The domain still has its zone, but no DMARC record.
+        TestDnsRecordStore::setRecords([['host' => 'removed.example', 'type' => 'NS', 'target' => 'ns1.example']]);
+        TestDnsRecordStore::setRecordsFor('_dmarc.removed.example', [['host' => '_dmarc.removed.example', 'type' => 'TXT', 'txt' => 'some other text']]);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertNull($domain->getDmarcRecord());
+        self::assertNull($domain->getProtectionLevel());
+        self::assertNull($domain->isConfiguredCorrectly());
+    }
+
+    public function testAFailedDmarcLookupKeepsTheLastRecord(): void
+    {
+        $domain = new Domain('kept.example')
+            ->setDmarcRecord('v=DMARC1; p=reject')
+            ->setProtectionLevel(ProtectionLevel::STRONG)
+            ->setIsConfiguredCorrectly(true)
+        ;
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        TestDnsRecordStore::setRecords([['host' => 'kept.example', 'type' => 'NS', 'target' => 'ns1.example']]);
+        TestDnsRecordStore::setRecordsFor('_dmarc.kept.example', false);
+        $this->handler()(new ProcessDomain($domain->getId()->toRfc4122()));
+        $this->entityManager->refresh($domain);
+
+        self::assertSame('v=DMARC1; p=reject', $domain->getDmarcRecord());
+        self::assertSame(ProtectionLevel::STRONG, $domain->getProtectionLevel());
+        self::assertTrue($domain->isConfiguredCorrectly());
+    }
+
     public function testInvokeReturnsWhenDomainMissing(): void
     {
         TestDnsRecordStore::setRecords([]);

@@ -57,25 +57,41 @@ final readonly class ProcessDomainHandler
         $dmarcHost = sprintf('_dmarc.%s', $domain->getDomain());
 
         try {
-            $records = dns_get_record($dmarcHost, DNS_TXT);
+            // dns_get_record() answers an empty array for a name without
+            // records, and false with a warning when the lookup failed.
+            $records = @dns_get_record($dmarcHost, DNS_TXT);
 
-            if (empty($records)) {
+            // A failed lookup says nothing about the record: what the last
+            // check found stays.
+            if (false === $records) {
                 return;
             }
 
-            // TODO: save TTL and do not check until TTL expires
+            $dmarcRecord = null;
             foreach ($records as $record) {
                 if (isset($record['txt']) && str_starts_with($record['txt'], 'v=DMARC1')) {
-                    $domain->setDmarcRecord($record['txt']);
-                    $domain->setProtectionLevel(DMARC::dmarcProtectionLevel($record['txt']));
-                    $domain->setIsConfiguredCorrectly(array_any(
-                        $intakeAddresses,
-                        static fn (string $address): bool => DMARC::checkConfiguration($record['txt'], $address),
-                    ));
+                    $dmarcRecord = $record['txt'];
 
                     break;
                 }
             }
+
+            // No DMARC record any more: the domain page must not go on
+            // showing the one that was removed.
+            if (null === $dmarcRecord) {
+                $domain->setDmarcRecord(null);
+                $domain->setProtectionLevel(null);
+                $domain->setIsConfiguredCorrectly(null);
+
+                return;
+            }
+
+            $domain->setDmarcRecord($dmarcRecord);
+            $domain->setProtectionLevel(DMARC::dmarcProtectionLevel($dmarcRecord));
+            $domain->setIsConfiguredCorrectly(array_any(
+                $intakeAddresses,
+                static fn (string $address): bool => DMARC::checkConfiguration($dmarcRecord, $address),
+            ));
         } finally {
             $this->entityManager->flush();
         }
