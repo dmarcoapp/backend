@@ -17,6 +17,7 @@ use App\Service\Notification\Notifier;
 use App\Service\Security\UnreadableSecretException;
 use App\Service\TLS\TlsReportIngestor;
 use App\Service\TLS\TlsReportParser;
+use DirectoryTree\ImapEngine\Attachment;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\Mailbox as ImapMailbox;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -230,20 +231,65 @@ final readonly class MailboxPoller
             return;
         }
 
-        if (count($attachments) > 1) {
-            $this->skip($mailbox, $result, $uid, 'Skipped a message with more than one report attachment.');
+        // Several reports can come in one message: a mail client forwards a
+        // selection of report emails as attachments of one message, and a
+        // reporter can attach more than one. Each is read on its own.
+        // A forwarded report is known by the reporter's own message, so a
+        // copy that also arrived directly is recognized. Reports that would
+        // share a Message-ID, because they came in one message or in
+        // forwarded messages without one of their own, are told apart by
+        // their place.
+        $outerId = $message->messageId() ?? $this->fallbackMessageId($mailbox, $uidValidity, $uid);
+        $messageIds = [];
+        foreach ($attachments as ['message' => $carrier]) {
+            $messageIds[] = $carrier->messageId() ?? $outerId;
+        }
+        $shared = array_count_values($messageIds);
 
-            return;
+        $outcomes = [];
+        $places = [];
+        foreach ($attachments as $i => ['attachment' => $attachment, 'message' => $carrier]) {
+            $messageId = $messageIds[$i] ?? $outerId;
+            if ($shared[$messageId] > 1) {
+                $places[$messageId] = ($places[$messageId] ?? 0) + 1;
+                $messageId = self::numbered($messageId, $places[$messageId]);
+            }
+
+            $outcome = $this->readAttachment($mailbox, $result, $uid, $attachment, $carrier, $message, $messageId);
+            if (null === $outcome) {
+                $outcomes[] = null;
+
+                continue;
+            }
+
+            match ($outcome) {
+                IngestOutcome::ACCEPTED => ++$result->imported,
+                IngestOutcome::ALREADY_RECEIVED => ++$result->alreadyReceived,
+                IngestOutcome::BLOCKED => $this->skip($mailbox, $result, $uid, 'Skipped a report from a sender on the blocklist.', MailboxLogEntry::INFO),
+            };
+            $outcomes[] = $outcome;
         }
 
-        ['attachment' => $attachment, 'message' => $carrier] = $attachments[0];
+        // The message is marked, moved or deleted only when every report in it
+        // is stored. One that could not be read, or was blocked, keeps the
+        // message where it is, as a single report would.
+        if ([] !== $outcomes && [] === array_filter($outcomes, static fn (?IngestOutcome $outcome): bool => null === $outcome || IngestOutcome::BLOCKED === $outcome)) {
+            $this->afterImport($client, $message, $mailbox);
+        }
+    }
 
+    /**
+     * Reads and stores one report attachment. Null when it is not a readable
+     * report, which is logged as skipped.
+     */
+    private function readAttachment(Mailbox $mailbox, PollResult $result, int $uid, Attachment $attachment, MessageInterface $carrier, MessageInterface $message, string $messageId): ?IngestOutcome
+    {
         try {
             $content = $this->extractor->extract($attachment->contents());
         } catch (ReportArchiveException $e) {
             $this->skip($mailbox, $result, $uid, 'Skipped an attachment: '.$e->getMessage());
 
-            return;
+            return null;
         }
 
         $isTlsReport = ReportArchiveExtractor::isJson($content);
@@ -253,14 +299,12 @@ final readonly class MailboxPoller
                 ? 'Skipped an attachment that is not a readable SMTP TLS report: '.$problem
                 : 'Skipped an attachment that is not a readable DMARC aggregate report: '.$problem);
 
-            return;
+            return null;
         }
 
         $incoming = new IncomingReport(
             source: ReportSource::MAILBOX,
-            // A forwarded report is known by the reporter's own message, so a
-            // copy that also arrived directly is recognized.
-            messageId: $carrier->messageId() ?? $message->messageId() ?? $this->fallbackMessageId($mailbox, $uidValidity, $uid),
+            messageId: $messageId,
             fromAddress: $carrier->from()?->email() ?? $message->from()?->email() ?? 'unknown',
             toAddress: $mailbox->getReportAddress() ?? ($message->to()[0] ?? null)?->email() ?? $mailbox->getUsername(),
             filename: $attachment->filename() ?? ($isTlsReport ? 'report.json' : 'report.xml'),
@@ -268,9 +312,22 @@ final readonly class MailboxPoller
             mailbox: $mailbox,
             imapUid: $uid,
         );
-        $outcome = $isTlsReport ? $this->tlsIngestor->ingest($incoming) : $this->ingestor->ingest($incoming);
 
-        $this->finish($client, $message, $mailbox, $result, $uid, $outcome);
+        return $isTlsReport ? $this->tlsIngestor->ingest($incoming) : $this->ingestor->ingest($incoming);
+    }
+
+    /**
+     * A Message-ID with the place of one report among several in the same
+     * message: <abc@example.com> becomes <abc+2@example.com>.
+     */
+    private static function numbered(string $messageId, int $position): string
+    {
+        $id = trim($messageId, " \t<>");
+        $at = strrpos($id, '@');
+
+        return false === $at
+            ? sprintf('<%s+%d>', $id, $position)
+            : sprintf('<%s+%d%s>', substr($id, 0, $at), $position, substr($id, $at));
     }
 
     private function finish(ImapMailbox $client, MessageInterface $message, Mailbox $mailbox, PollResult $result, int $uid, IngestOutcome $outcome): void

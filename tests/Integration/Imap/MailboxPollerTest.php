@@ -206,6 +206,57 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
         self::assertTrue($messages['ruf']->isSeen());
     }
 
+    public function testReadsEveryReportInAMessage(): void
+    {
+        // Two report emails forwarded as attachments of one message.
+        $this->append($this->messageWith('forwarded', [
+            ['message/rfc822', 'first.eml', $this->reportEmail('forwarded-1'), false],
+            ['message/rfc822', 'second.eml', $this->reportEmail('forwarded-2'), false],
+        ]));
+        // Two reports attached to one message.
+        $this->append($this->messageWith('two', [
+            ['application/gzip', 'one.xml.gz', (string) gzencode($this->reportXml('two-1')), true],
+            ['application/gzip', 'two.xml.gz', (string) gzencode($this->reportXml('two-2')), true],
+        ]));
+        // Two forwarded report emails without a Message-ID of their own.
+        $this->append($this->messageWith('anonymous', [
+            ['message/rfc822', 'first.eml', (string) preg_replace('/^Message-ID: .*\r\n/m', '', $this->reportEmail('anonymous-1')), false],
+            ['message/rfc822', 'second.eml', (string) preg_replace('/^Message-ID: .*\r\n/m', '', $this->reportEmail('anonymous-2')), false],
+        ]));
+        // A readable report beside a broken one.
+        $this->append($this->messageWith('mixed', [
+            ['application/gzip', 'good.xml.gz', (string) gzencode($this->reportXml('mixed-1')), true],
+            ['application/gzip', 'bad.xml.gz', 'not gzip', true],
+        ]));
+        $mailbox = $this->mailbox();
+
+        $result = $this->poller()->poll($mailbox);
+
+        self::assertNull($result->error);
+        self::assertSame(4, $result->looked);
+        self::assertSame(7, $result->imported);
+        self::assertSame(1, $result->skipped);
+
+        $emails = $this->entityManager->getRepository(Email::class)->findBy(['source' => ReportSource::MAILBOX]);
+        self::assertCount(7, $emails);
+        $messageIds = array_map(static fn (Email $email): string => (string) $email->getMessageId(), $emails);
+        self::assertCount(7, array_unique($messageIds));
+        self::assertCount(2, array_filter($messageIds, static fn (string $id): bool => 1 === preg_match('/^<two-[0-9a-f]+\+[12]@example\.test>$/', $id)));
+
+        $messages = $this->messages('INBOX');
+        self::assertTrue($messages['forwarded']->isSeen());
+        self::assertTrue($messages['two']->isSeen());
+        self::assertTrue($messages['anonymous']->isSeen());
+        // The broken report keeps its message where it was.
+        self::assertFalse($messages['mixed']->isSeen());
+
+        // Read again, nothing is stored twice.
+        $mailbox->setCursor((int) $mailbox->getUidValidity(), 0);
+        $again = $this->poller()->poll($mailbox);
+        self::assertSame(0, $again->imported);
+        self::assertSame(7, $again->alreadyReceived);
+    }
+
     public function testATestSeesTheFolders(): void
     {
         $result = self::getContainer()->get(MailboxTester::class)->test($this->mailbox());
@@ -318,6 +369,46 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
             $encoded.'--part--',
             '',
         ]);
+    }
+
+    /**
+     * A message with these attachments: type, file name, content, and
+     * whether the content is sent in base64.
+     *
+     * @param list<array{string, string, string, bool}> $attachments
+     */
+    private function messageWith(string $subject, array $attachments): string
+    {
+        $lines = [
+            'From: Operator <operator@example.test>',
+            'To: dmarc@example.test',
+            'Subject: '.$subject,
+            'Message-ID: <'.$subject.'-'.bin2hex(random_bytes(4)).'@example.test>',
+            'Date: '.date(DATE_RFC2822),
+            'MIME-Version: 1.0',
+            'Content-Type: multipart/mixed; boundary="outer"',
+            '',
+            '--outer',
+            'Content-Type: text/plain',
+            '',
+            'Reports attached.',
+        ];
+        foreach ($attachments as [$type, $filename, $content, $base64]) {
+            array_push(
+                $lines,
+                '--outer',
+                'Content-Type: '.$type.'; name="'.$filename.'"',
+                'Content-Disposition: attachment; filename="'.$filename.'"',
+            );
+            if ($base64) {
+                array_push($lines, 'Content-Transfer-Encoding: base64', '', rtrim(chunk_split(base64_encode($content), 76, "\r\n")));
+            } else {
+                array_push($lines, '', $content);
+            }
+        }
+        array_push($lines, '--outer--', '');
+
+        return implode("\r\n", $lines);
     }
 
     private function tlsReportJson(): string
