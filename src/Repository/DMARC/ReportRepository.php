@@ -13,6 +13,7 @@ use App\Enum\DMARC\DKIMAlign;
 use App\Enum\DMARC\SPFAlign;
 use App\Enum\DMARC\SPFResult;
 use App\Repository\PaginationAwareTrait;
+use App\Service\IpLookup\SendingServices;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\NoResultException;
 use Doctrine\ORM\QueryBuilder;
@@ -29,15 +30,14 @@ class ReportRepository extends ServiceEntityRepository
     use PaginationAwareTrait;
 
     /**
-     * A source's reverse DNS name, whether it resolves back, and its sending
-     * service, for a query grouped by source. A confirmed name is taken
-     * apart from the others, so that it is never shown with a name that was
-     * not confirmed.
+     * A source's reverse DNS name and whether it resolves back, for a query
+     * grouped by source; sourceName() adds the sending service. A confirmed
+     * name is taken apart from the others, so that it is never shown with a
+     * name that was not confirmed.
      */
     private const array SOURCE_NAME_SELECTS = [
         "MAX(CASE WHEN rr.sourceIpInfo.hostnameVerified = true THEN rr.sourceIpInfo.hostname ELSE '' END) AS verifiedHostname",
         'MAX(rr.sourceIpInfo.hostname) AS hostname',
-        'MAX(rr.sourceIpInfo.service) AS service',
     ];
 
     // A report belongs to the period it begins in, the same day the charts
@@ -862,7 +862,7 @@ class ReportRepository extends ServiceEntityRepository
             return [
                 'hostname' => $verified,
                 'hostnameVerified' => true,
-                'service' => is_string($row['service'] ?? null) && '' !== $row['service'] ? $row['service'] : null,
+                'service' => SendingServices::byHostname($verified),
             ];
         }
 

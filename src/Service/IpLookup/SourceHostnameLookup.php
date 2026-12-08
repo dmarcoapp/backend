@@ -46,7 +46,8 @@ final readonly class SourceHostnameLookup
             throw new \InvalidArgumentException('Invalid IP address');
         }
 
-        return $this->ipLookupCachePool->get('source_hostname_'.bin2hex($packed), function (ItemInterface $item, bool &$save) use ($packed): array {
+        /** @var array{hostname: null|string, hostnameVerified: bool} $found */
+        $found = $this->ipLookupCachePool->get('source_hostname_'.bin2hex($packed), function (ItemInterface $item, bool &$save) use ($packed): array {
             $item->expiresAfter(self::CACHE_TTL);
 
             $answer = $this->ask(self::reverseName($packed), DNS_PTR);
@@ -80,6 +81,13 @@ final readonly class SourceHostnameLookup
 
             return self::result($names[0], false);
         });
+
+        // The service comes from the current list, not the cached answer.
+        return [
+            'hostname' => $found['hostname'],
+            'hostnameVerified' => $found['hostnameVerified'],
+            'service' => $found['hostnameVerified'] && null !== $found['hostname'] ? SendingServices::byHostname($found['hostname']) : null,
+        ];
     }
 
     /**
@@ -114,15 +122,11 @@ final readonly class SourceHostnameLookup
     }
 
     /**
-     * @return array{hostname: null|string, hostnameVerified: bool, service: null|string}
+     * @return array{hostname: null|string, hostnameVerified: bool}
      */
     private static function result(?string $hostname, bool $verified): array
     {
-        return [
-            'hostname' => $hostname,
-            'hostnameVerified' => $verified,
-            'service' => $verified && null !== $hostname ? SendingServices::byHostname($hostname) : null,
-        ];
+        return ['hostname' => $hostname, 'hostnameVerified' => $verified];
     }
 
     private static function hostname(string $target): ?string

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Service\IpLookup;
 
+use App\Entity\DMARC\IpInfo;
 use App\Service\IpLookup\DnsTimeBudget;
 use App\Service\IpLookup\SendingServices;
 use App\Service\IpLookup\SourceHostnameLookup;
@@ -17,6 +18,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 #[CoversClass(SourceHostnameLookup::class)]
 #[CoversClass(SendingServices::class)]
 #[CoversClass(DnsTimeBudget::class)]
+#[CoversClass(IpInfo::class)]
 final class SourceHostnameLookupTest extends TestCase
 {
     /** @var list<array{string, int}> */
@@ -140,6 +142,41 @@ final class SourceHostnameLookupTest extends TestCase
         self::assertSame('Mailchimp', SendingServices::byHostname('mail123.atl121.mcsv.net.'));
         self::assertNull(SendingServices::byHostname('google.com.example.net'));
         self::assertNull(SendingServices::byHostname('notgoogle.com'));
+    }
+
+    /**
+     * Names the services' outgoing servers had in reverse DNS, forward-confirmed,
+     * when the list was checked on 2026-12-08.
+     */
+    public function testKnowsTheNamesTheServicesSendFrom(): void
+    {
+        foreach ([
+            'mta-out5.pod25.apne1.zdsys.com' => 'Zendesk',
+            'shared-p200-i39.d.sender-sib.com' => 'Brevo',
+            'shared-p100-i89.d.sp1-brevo.net' => 'Brevo',
+            'ae.d.mailin.fr' => 'Brevo',
+            'mail5.exim.smtpcorp.com' => 'SMTP2GO',
+            'mail-0701.mail-europe.com' => 'Proton Mail',
+            'ct-ua11p00im-quki07173001.ua.silu.net' => 'Apple iCloud',
+            'qs51p00im-qukt01071502.me.com' => 'Apple iCloud',
+            'sender4-1.zohomail.com' => 'Zoho Mail',
+            'mta-174-80-5.sparkpostmail.com' => 'SparkPost',
+            'mx0a-00174802.pphosted.com' => 'Proofpoint',
+            'cr5.mta.exacttarget.com' => 'Salesforce Marketing Cloud',
+            'mail136-8.atl41.mandrillapp.com' => 'Mailchimp Transactional',
+            'mail-wm1-f31.google.com' => 'Google',
+        ] as $hostname => $service) {
+            self::assertSame($service, SendingServices::byHostname($hostname), $hostname);
+        }
+    }
+
+    public function testAStoredRecordShowsTheServiceOfItsConfirmedNameByTheCurrentList(): void
+    {
+        $info = new IpInfo()->setHostname('mta-out5.pod25.apne1.zdsys.com')->setHostnameVerified(true)->setService(null);
+        self::assertSame('Zendesk', $info->getService());
+
+        $info->setHostnameVerified(false);
+        self::assertNull($info->getService());
     }
 
     /**

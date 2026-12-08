@@ -8,6 +8,7 @@ use App\DTO\Input\Common\Pagination;
 use App\Entity\DMARC\ReportRecord;
 use App\Helper\Export;
 use App\Repository\DMARC\ReportRepository;
+use App\Service\IpLookup\SendingServices;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 
@@ -104,7 +105,6 @@ final readonly class RecordExporter
                     'rr.sourceIpInfo.orgCountry AS sourceCountry',
                     'rr.sourceIpInfo.hostname AS hostname',
                     'rr.sourceIpInfo.hostnameVerified AS hostnameVerified',
-                    'rr.sourceIpInfo.service AS service',
                     'rr.count',
                     'rr.disposition',
                     'rr.dkimAlign AS dkimAlignment',
@@ -156,6 +156,7 @@ final readonly class RecordExporter
             };
         }
         $row['hostnameVerified'] = (bool) $row['hostnameVerified'];
+        $row['service'] = $row['hostnameVerified'] && is_string($row['hostname']) ? SendingServices::byHostname($row['hostname']) : null;
         $row['count'] = (int) $row['count'];
         $row['overrideReasons'] = array_values(array_map(
             static fn (mixed $reason): array => [

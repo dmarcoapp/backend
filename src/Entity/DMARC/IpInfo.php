@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Entity\DMARC;
 
+use App\Service\IpLookup\SendingServices;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Embeddable]
@@ -33,7 +34,10 @@ class IpInfo
     #[ORM\Column(nullable: true, options: ['default' => false])]
     private ?bool $hostnameVerified = false;
 
-    /** The sending service a confirmed name belongs to. */
+    /**
+     * The sending service the confirmed name belonged to when the record was
+     * stored. Read getService() instead: it asks the current list.
+     */
     #[ORM\Column(length: 100, nullable: true)]
     private ?string $service = null;
 
@@ -109,9 +113,13 @@ class IpInfo
         return $this;
     }
 
+    /**
+     * The sending service the confirmed name belongs to, by the current list,
+     * so that a record stored before the list knew its service shows it too.
+     */
     public function getService(): ?string
     {
-        return $this->service;
+        return true === $this->hostnameVerified && null !== $this->hostname ? SendingServices::byHostname($this->hostname) : null;
     }
 
     public function setService(?string $service): static

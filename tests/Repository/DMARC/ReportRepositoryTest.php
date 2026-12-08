@@ -344,8 +344,9 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
             createdAt: new \DateTimeImmutable('2024-01-01 12:00:00', new \DateTimeZone('UTC')),
         );
         // The same address once with a confirmed name, once with a name that
-        // sorts after it and was not confirmed.
-        foreach ([['a8-1.smtp-out.amazonses.com', true, 'Amazon SES'], ['zz.forged.example', false, null]] as [$hostname, $verified, $service]) {
+        // sorts after it and was not confirmed. Neither has a stored service:
+        // the one the confirmed name belongs to is read from the list.
+        foreach ([['a8-1.smtp-out.amazonses.com', true, null], ['zz.forged.example', false, 'Forged']] as [$hostname, $verified, $service]) {
             $record = new ReportRecord()
                 ->setReport($report)
                 ->setSourceIp('192.0.2.9')
