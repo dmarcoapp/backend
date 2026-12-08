@@ -36,6 +36,31 @@ trait PaginationAwareTrait
             ->setMaxResults($pagination->pageSize)
         ;
 
+        $this->applyFilters($pagination, $queryBuilder);
+
+        $rootAlias = $queryBuilder->getRootAliases()[0];
+        $class = $this->getClassName();
+        if (!empty($pagination->sort)) {
+            foreach ($pagination->sort as $field => $direction) {
+                if (!in_array($field, $class::getAvailableSortFields(), true)) {
+                    continue;
+                }
+                $queryBuilder->addOrderBy(sprintf('%s.%s', $rootAlias, $field), $direction);
+            }
+        } else {
+            $queryBuilder->orderBy(sprintf('%s.id', $rootAlias), 'ASC');
+        }
+
+        return new Paginator($queryBuilder->getQuery());
+    }
+
+    /**
+     * Narrows the query to what the listing's filters ask for.
+     */
+    private function applyFilters(
+        Pagination $pagination,
+        QueryBuilder $queryBuilder,
+    ): void {
         $rootAlias = $queryBuilder->getRootAliases()[0];
         $class = $this->getClassName();
         $entityManager = $queryBuilder->getEntityManager();
@@ -145,18 +170,5 @@ trait PaginationAwareTrait
                 ;
             }
         }
-
-        if (!empty($pagination->sort)) {
-            foreach ($pagination->sort as $field => $direction) {
-                if (!in_array($field, $class::getAvailableSortFields(), true)) {
-                    continue;
-                }
-                $queryBuilder->addOrderBy(sprintf('%s.%s', $rootAlias, $field), $direction);
-            }
-        } else {
-            $queryBuilder->orderBy(sprintf('%s.id', $rootAlias), 'ASC');
-        }
-
-        return new Paginator($queryBuilder->getQuery());
     }
 }

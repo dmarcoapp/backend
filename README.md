@@ -65,6 +65,7 @@ Services in the Docker stack:
   of it with more records takes its place
 - Async processing of reports, report records, domains, and source IP data
 - REST API under `/v1`, with OpenAPI documentation at `/v1/doc`
+- The records of the reports a filter selects exported as CSV or JSON
 - An MCP endpoint for AI assistants, off until switched on, with read-only or
   read-and-change access by MCP token or OAuth 2.1
 - One operator account, created from the command line, with login, refresh

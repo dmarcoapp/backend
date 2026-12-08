@@ -65,6 +65,49 @@ class ReportRepository extends ServiceEntityRepository
         return $this->paginate($pagination, $queryBuilder);
     }
 
+    /**
+     * The processed reports the listing's filters select, in the order they
+     * began, a chunk at a time, for an export that does not hold them all in
+     * memory.
+     *
+     * @return \Generator<int, list<Uuid>>
+     */
+    public function iterateFilteredReportIds(Pagination $pagination, int $chunkSize = 200): \Generator
+    {
+        $lastBegin = null;
+        $lastId = null;
+        do {
+            $queryBuilder = $this->createQueryBuilder('r')
+                ->select('r.id AS id', 'r.beginDate AS begin')
+                ->where('r.isProcessed = true')
+                ->orderBy('r.beginDate', 'ASC')
+                ->addOrderBy('r.id', 'ASC')
+                ->setMaxResults($chunkSize)
+            ;
+            $this->applyFilters($pagination, $queryBuilder);
+            // Keyset paging: the next chunk starts after the last report.
+            if (null !== $lastBegin) {
+                $queryBuilder
+                    ->andWhere('r.beginDate > :lastBegin OR (r.beginDate = :lastBegin AND r.id > :lastId)')
+                    ->setParameter('lastBegin', $lastBegin)
+                    ->setParameter('lastId', $lastId, UuidType::NAME)
+                ;
+            }
+
+            /** @var list<array{id: Uuid, begin: \DateTimeImmutable}> $rows */
+            $rows = $queryBuilder->getQuery()->getArrayResult();
+            if ([] === $rows) {
+                return;
+            }
+
+            yield array_map(static fn (array $row): Uuid => $row['id'], $rows);
+
+            $last = $rows[array_key_last($rows)];
+            $lastBegin = $last['begin'];
+            $lastId = $last['id'];
+        } while (count($rows) === $chunkSize);
+    }
+
     public function deleteReportsOlderThan(\DateTimeImmutable $threshold): int
     {
         $subQueryBuilder = $this->createQueryBuilder('r_sub');
