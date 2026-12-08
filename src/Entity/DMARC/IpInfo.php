@@ -36,7 +36,10 @@ class IpInfo
 
     /**
      * The sending service the confirmed name belonged to when the record was
-     * stored. Read getService() instead: it asks the current list.
+     * stored. Read getService() instead: it asks the current list. Only
+     * Doctrine reads the property, which Psalm cannot see.
+     *
+     * @psalm-suppress UnusedProperty
      */
     #[ORM\Column(length: 100, nullable: true)]
     private ?string $service = null;

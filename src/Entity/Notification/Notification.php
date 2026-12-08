@@ -76,20 +76,6 @@ class Notification implements FilterableInterface, SortableInterface
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $seenAt = null;
 
-    /**
-     * When the operator confirmed an account security notification. Until
-     * then the dashboard keeps it in front of them.
-     */
-    #[ORM\Column(nullable: true)]
-    private ?\DateTimeImmutable $acknowledgedAt = null;
-
-    /**
-     * The sign-in that raised it, when one did. Only an older sign-in can
-     * confirm it, see SignInSession.
-     */
-    #[ORM\Column(type: Types::STRING, length: 36, nullable: true)]
-    private ?string $raisedBySession = null;
-
     // A sample sent from the settings page. It is never stored.
     private bool $test = false;
 
@@ -215,18 +201,6 @@ class Notification implements FilterableInterface, SortableInterface
         return $this;
     }
 
-    public function getRaisedBySession(): ?string
-    {
-        return $this->raisedBySession;
-    }
-
-    public function setRaisedBySession(?string $raisedBySession): static
-    {
-        $this->raisedBySession = $raisedBySession;
-
-        return $this;
-    }
-
     public function markTest(): static
     {
         $this->test = true;
@@ -237,23 +211,5 @@ class Notification implements FilterableInterface, SortableInterface
     public function isTest(): bool
     {
         return $this->test;
-    }
-
-    public function needsAcknowledgment(): bool
-    {
-        return $this->event->isAccountSecurity() && null === $this->acknowledgedAt;
-    }
-
-    public function getAcknowledgedAt(): ?\DateTimeImmutable
-    {
-        return $this->acknowledgedAt;
-    }
-
-    public function acknowledge(\DateTimeImmutable $at): static
-    {
-        $this->acknowledgedAt ??= $at;
-        $this->markSeen($at);
-
-        return $this;
     }
 }

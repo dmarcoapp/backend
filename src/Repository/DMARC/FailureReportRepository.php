@@ -52,6 +52,11 @@ class FailureReportRepository extends ServiceEntityRepository
         ;
     }
 
+    public function lastReceivedAt(): ?\DateTimeImmutable
+    {
+        return self::toDate($this->createQueryBuilder('f')->select('MAX(f.receivedAt)')->getQuery()->getSingleScalarResult());
+    }
+
     /**
      * @param list<string> $ids
      *
@@ -92,6 +97,61 @@ class FailureReportRepository extends ServiceEntityRepository
         return $counts;
     }
 
+    /**
+     * Failure reports received in the period, by what failed (dkim, spf...),
+     * '' where the report does not say.
+     *
+     * @return array<string, int>
+     */
+    public function countByAuthFailure(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $rows = $this->createQueryBuilder('f')
+            ->select("COALESCE(f.authFailure, '') AS authFailure", 'COUNT(f.id) AS reports')
+            ->where('f.receivedAt >= :from AND f.receivedAt < :to')
+            ->groupBy('authFailure')
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
+            ->getQuery()
+            ->getArrayResult()
+        ;
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(string) $row['authFailure']] = (int) $row['reports'];
+        }
+
+        return $counts;
+    }
+
+    /**
+     * The source IPs with the most failure reports received in the period,
+     * the most first, then by IP.
+     *
+     * @return list<array{ip: string, count: int, domains: int}>
+     */
+    public function getTopSourceIps(\DateTimeImmutable $from, \DateTimeImmutable $to, int $limit): array
+    {
+        $rows = $this->createQueryBuilder('f')
+            ->select('f.sourceIp AS ip', 'COUNT(f.id) AS reports', 'COUNT(DISTINCT f.reportedDomain) AS domains')
+            ->where('f.receivedAt >= :from AND f.receivedAt < :to')
+            ->andWhere("f.sourceIp IS NOT NULL AND f.sourceIp <> ''")
+            ->groupBy('f.sourceIp')
+            ->orderBy('reports', 'DESC')
+            ->addOrderBy('f.sourceIp', 'ASC')
+            ->setMaxResults($limit)
+            ->setParameter('from', $from)
+            ->setParameter('to', $to)
+            ->getQuery()
+            ->getArrayResult()
+        ;
+
+        return array_map(static fn (array $row): array => [
+            'ip' => (string) $row['ip'],
+            'count' => (int) $row['reports'],
+            'domains' => (int) $row['domains'],
+        ], $rows);
+    }
+
     public function deleteReportsReceivedBefore(\DateTimeImmutable $threshold): int
     {
         return (int) $this->createQueryBuilder('f')
@@ -118,5 +178,17 @@ class FailureReportRepository extends ServiceEntityRepository
             $this->getEntityManager()->remove($report);
         }
         $this->getEntityManager()->flush();
+    }
+
+    private static function toDate(mixed $value): ?\DateTimeImmutable
+    {
+        if (null === $value || '' === $value) {
+            return null;
+        }
+        if ($value instanceof \DateTimeInterface) {
+            return \DateTimeImmutable::createFromInterface($value);
+        }
+
+        return new \DateTimeImmutable((string) $value, new \DateTimeZone('UTC'));
     }
 }

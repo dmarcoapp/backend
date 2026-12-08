@@ -19,7 +19,48 @@ final readonly class DomainSummary
         public bool $isNew,
         public bool $needsAttention,
         public TrafficTotals $traffic,
+        // The same domain the period before, to compare with.
+        public ?TrafficTotals $previousTraffic = null,
+        // The policy of the latest report the period before, when it differs.
+        public ?string $previousPolicy = null,
+        public ?int $previousPolicyPercent = null,
+        public ?string $previousSubdomainPolicy = null,
     ) {}
+
+    /**
+     * The published policy in short, such as "p=quarantine, pct=50, sp=none",
+     * or null when no report stated it.
+     */
+    public function policyLabel(): ?string
+    {
+        return self::label($this->policy, $this->policyPercent, $this->subdomainPolicy);
+    }
+
+    /**
+     * The policy of the period before in the same short form, when it
+     * changed since; null when it did not or is not known.
+     */
+    public function previousPolicyLabel(): ?string
+    {
+        $previous = self::label($this->previousPolicy, $this->previousPolicyPercent, $this->previousSubdomainPolicy);
+
+        return null === $previous || null === $this->policyLabel() || $previous === $this->policyLabel() ? null : $previous;
+    }
+
+    /**
+     * Change in the pass rate against the period before, in percentage
+     * points, or null when either period had no messages.
+     */
+    public function passRateChangePoints(): ?float
+    {
+        $current = $this->traffic->passRate();
+        $previous = $this->previousTraffic?->passRate();
+        if (null === $current || null === $previous) {
+            return null;
+        }
+
+        return ($current - $previous) * 100;
+    }
 
     /**
      * Whether the domain asks receivers to quarantine or reject all mail that
@@ -54,5 +95,22 @@ final readonly class DomainSummary
     public function leavesSubdomainsOpen(): bool
     {
         return \in_array($this->policy, self::ENFORCING, true) && 'none' === $this->subdomainPolicy;
+    }
+
+    private static function label(?string $policy, ?int $percent, ?string $subdomainPolicy): ?string
+    {
+        if (null === $policy) {
+            return null;
+        }
+
+        $label = 'p='.$policy;
+        if (\in_array($policy, self::ENFORCING, true) && null !== $percent && $percent < 100) {
+            $label .= ', pct='.$percent;
+        }
+        if (null !== $subdomainPolicy && $subdomainPolicy !== $policy) {
+            $label .= ', sp='.$subdomainPolicy;
+        }
+
+        return $label;
     }
 }

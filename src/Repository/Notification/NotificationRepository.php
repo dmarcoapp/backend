@@ -6,7 +6,6 @@ namespace App\Repository\Notification;
 
 use App\DTO\Input\Common\Pagination;
 use App\Entity\Notification\Notification;
-use App\Enum\Notification\NotificationEvent;
 use App\Repository\PaginationAwareTrait;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\Tools\Pagination\Paginator;
@@ -53,30 +52,6 @@ class NotificationRepository extends ServiceEntityRepository
             ->andWhere('n.seenAt IS NULL')
             ->getQuery()
             ->getSingleScalarResult()
-        ;
-    }
-
-    /**
-     * The account security notifications the operator has not confirmed yet,
-     * oldest first.
-     *
-     * @return list<Notification>
-     */
-    public function findUnacknowledged(): array
-    {
-        $events = array_values(array_filter(
-            NotificationEvent::cases(),
-            static fn (NotificationEvent $event): bool => $event->isAccountSecurity(),
-        ));
-
-        // @var list<Notification>
-        return $this->createQueryBuilder('n')
-            ->andWhere('n.event IN (:events)')
-            ->andWhere('n.acknowledgedAt IS NULL')
-            ->setParameter('events', array_map(static fn (NotificationEvent $event): string => $event->value, $events))
-            ->orderBy('n.createdAt', 'ASC')
-            ->getQuery()
-            ->getResult()
         ;
     }
 

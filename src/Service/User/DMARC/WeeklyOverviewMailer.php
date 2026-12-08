@@ -37,9 +37,11 @@ final readonly class WeeklyOverviewMailer
         $attention = $overview->domainsNeedingAttention();
 
         $outcome = match (true) {
+            !$overview->hasReports() && $overview->hasFailingMailboxes() => 'no reports received, a mailbox cannot be read',
             !$overview->hasReports() => 'no reports received',
             1 === \count($attention) => $attention[0]->domain.' needs attention',
             \count($attention) > 1 => \count($attention).' domains need attention',
+            $overview->hasFailingMailboxes() => 'a mailbox cannot be read',
             default => 'no issues found',
         };
 

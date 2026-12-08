@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Service\Metrics;
 
 use App\Entity\DMARC\Domain;
-use App\Entity\Email\Email;
+use App\Repository\DMARC\DomainRepository;
 use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\Intake\MailboxRepository;
 use App\Repository\TLS\TlsReportRepository;
+use App\Service\Intake\IntakeStatus;
+use App\Service\Platform\PlatformSettingsProvider;
 use App\Service\Release\ReleaseChecker;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Container\ContainerInterface;
@@ -24,7 +26,8 @@ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
  * Reports are stored for a while and then deleted, so their numbers are
  * gauges over a window, never counters: the last seven full days, UTC, by
  * the day a report begins. Today is left out, because its reports arrive
- * tomorrow.
+ * tomorrow. A few also come for yesterday alone, which an alert notices a
+ * day after a change rather than a week.
  */
 final readonly class MetricsCollector
 {
@@ -39,6 +42,9 @@ final readonly class MetricsCollector
         private MailboxRepository $mailboxRepository,
         private EntityManagerInterface $entityManager,
         private ReleaseChecker $releaseChecker,
+        private IntakeStatus $intakeStatus,
+        private DomainRepository $domainRepository,
+        private PlatformSettingsProvider $settings,
         private LoggerInterface $logger,
         #[AutowireLocator([
             'async' => new Autowire(service: 'messenger.transport.async'),
@@ -56,23 +62,50 @@ final readonly class MetricsCollector
         $output = new MetricsWriter();
 
         $output->gauge('dmarco_info', 'The running backend version.', [[['version' => $this->releaseChecker->currentVersion()], 1]]);
-        $output->gauge('dmarco_domains', 'Domains DMARCo has received DMARC reports for.', [[[], $this->count(Domain::class)]]);
-
-        $lastReceived = $this->entityManager->createQueryBuilder()
-            ->select('MAX(e.createdAt)')
-            ->from(Email::class, 'e')
-            ->getQuery()
-            ->getSingleScalarResult()
-        ;
-        if (null !== $lastReceived) {
+        if ($this->settings->isUpdateCheckEnabled()) {
+            $update = $this->releaseChecker->availableUpdate();
             $output->gauge(
-                'dmarco_last_report_received_timestamp_seconds',
-                'When the latest DMARC aggregate report was received, as a Unix time.',
-                [[[], self::timestamp($lastReceived)]],
+                'dmarco_update_available',
+                'Whether a newer DMARCo release is out, as the daily update check found.',
+                [null === $update ? [[], 0] : [['latest_version' => $update], 1]],
             );
         }
+        $output->gauge('dmarco_domains', 'Domains DMARCo has received DMARC reports for.', [[[], $this->count(Domain::class)]]);
+        $this->domains($output);
 
-        $this->dmarc($output, new \DatePeriod($start, new \DateInterval('P1D'), $end));
+        $lastReceived = $this->intakeStatus->lastReceived();
+        if (null !== $lastReceived[IntakeStatus::AGGREGATE]) {
+            $output->gauge(
+                'dmarco_last_report_received_timestamp_seconds',
+                'When the latest DMARC aggregate report was received, as a Unix time. The same as dmarco_report_last_received_timestamp_seconds{type="aggregate"}.',
+                [[[], $lastReceived[IntakeStatus::AGGREGATE]->getTimestamp()]],
+            );
+        }
+        $received = [];
+        foreach ($lastReceived as $type => $at) {
+            if (null !== $at) {
+                $received[] = [['type' => $type], $at->getTimestamp()];
+            }
+        }
+        $output->gauge(
+            'dmarco_report_last_received_timestamp_seconds',
+            'When the latest report of each type was received, as a Unix time: aggregate, tls, or failure.',
+            $received,
+        );
+
+        $day = new \DateInterval('P1D');
+        $period = new \DatePeriod($start, $day, $end);
+        $output->gauge(
+            'dmarco_reports',
+            sprintf('Reports of the last %d full days, by type: aggregate and tls by the day they began, failure by the day it arrived.', self::WINDOW_DAYS),
+            [
+                [['type' => IntakeStatus::AGGREGATE], $this->reportRepository->getReportCountInDatePeriod($period)],
+                [['type' => IntakeStatus::TLS], $this->tlsReportRepository->countBeganBetween($start, $end)],
+                [['type' => IntakeStatus::FAILURE], $this->failureReportRepository->countReceivedBetween($start, $end)],
+            ],
+        );
+
+        $this->dmarc($output, $period, new \DatePeriod($end->modify('-1 day'), $day, $end));
         $this->tls($output, $start, $end);
         $this->failure($output, $start, $end);
         $this->mailboxes($output);
@@ -81,14 +114,24 @@ final readonly class MetricsCollector
         return $output->toString();
     }
 
-    private function dmarc(MetricsWriter $output, \DatePeriod $period): void
+    private function dmarc(MetricsWriter $output, \DatePeriod $period, \DatePeriod $yesterday): void
     {
         $messages = [];
         $blocked = [];
+        $failedDelivered = [];
         foreach ($this->reportRepository->getTrafficByDomain($period) as $row) {
             $messages[] = [['domain' => $row['domain'], 'result' => 'pass'], $row['passed']];
             $messages[] = [['domain' => $row['domain'], 'result' => 'fail'], $row['messages'] - $row['passed']];
             $blocked[] = [['domain' => $row['domain']], $row['blocked']];
+            $failedDelivered[] = [['domain' => $row['domain']], $row['failedDelivered']];
+        }
+
+        $yesterdayMessages = [];
+        $yesterdayFailedDelivered = [];
+        foreach ($this->reportRepository->getTrafficByDomain($yesterday) as $row) {
+            $yesterdayMessages[] = [['domain' => $row['domain'], 'result' => 'pass'], $row['passed']];
+            $yesterdayMessages[] = [['domain' => $row['domain'], 'result' => 'fail'], $row['messages'] - $row['passed']];
+            $yesterdayFailedDelivered[] = [['domain' => $row['domain']], $row['failedDelivered']];
         }
 
         $output->gauge(
@@ -101,6 +144,77 @@ final readonly class MetricsCollector
             sprintf('Messages receivers quarantined or rejected in the last %d full days, by domain.', self::WINDOW_DAYS),
             $blocked,
         );
+        $output->gauge(
+            'dmarco_dmarc_messages_failed_delivered',
+            sprintf('Messages that failed DMARC and were delivered all the same in the last %d full days, by domain.', self::WINDOW_DAYS),
+            $failedDelivered,
+        );
+        $output->gauge(
+            'dmarco_dmarc_messages_yesterday',
+            'Messages in DMARC aggregate reports of yesterday, UTC, by domain and DMARC result.',
+            $yesterdayMessages,
+        );
+        $output->gauge(
+            'dmarco_dmarc_messages_failed_delivered_yesterday',
+            'Messages that failed DMARC and were delivered all the same yesterday, UTC, by domain.',
+            $yesterdayFailedDelivered,
+        );
+    }
+
+    /**
+     * The DMARC policy each domain publishes in DNS, as the last check read
+     * it, and whether the domain is still in DNS at all.
+     */
+    private function domains(MetricsWriter $output): void
+    {
+        $policies = [];
+        $active = [];
+        $seen = [];
+        // The oldest of the spellings reporters used for a name stands for it,
+        // as a series may appear only once.
+        foreach ($this->domainRepository->findBy([], ['createdAt' => 'ASC']) as $domain) {
+            $name = strtolower($domain->getDomain());
+            if (isset($seen[$name]) || !str_contains($name, '.') || false === filter_var($name, \FILTER_VALIDATE_DOMAIN, \FILTER_FLAG_HOSTNAME)) {
+                continue;
+            }
+            $seen[$name] = true;
+
+            $active[] = [['domain' => $name], $domain->isInactive() ? 0 : 1];
+            $policy = self::policy($domain->getDmarcRecord());
+            if (null !== $policy) {
+                $policies[] = [['domain' => $name, 'policy' => $policy['p'], 'subdomain_policy' => $policy['sp']], $policy['pct']];
+            }
+        }
+
+        $output->gauge('dmarco_domain_active', 'Whether a domain is still in DNS; 0 once three checks over three days found nothing.', $active);
+        $output->gauge('dmarco_domain_policy', 'The DMARC policy a domain publishes, as the last DNS check read it; the value is pct=, the share of failing mail it applies to.', $policies);
+    }
+
+    /**
+     * The p=, sp= and pct= of a DMARC record, or null when it has no p=.
+     *
+     * @return null|array{p: string, sp: string, pct: int}
+     */
+    private static function policy(?string $record): ?array
+    {
+        $tags = [];
+        foreach (explode(';', (string) $record) as $part) {
+            $pair = explode('=', $part, 2);
+            if (2 === \count($pair)) {
+                $tags[strtolower(trim($pair[0]))] = strtolower(trim($pair[1]));
+            }
+        }
+        if (!isset($tags['p']) || '' === $tags['p']) {
+            return null;
+        }
+
+        $percent = filter_var($tags['pct'] ?? '100', \FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100]]);
+
+        return [
+            'p' => $tags['p'],
+            'pct' => false === $percent ? 100 : $percent,
+            'sp' => isset($tags['sp']) && '' !== $tags['sp'] ? $tags['sp'] : $tags['p'],
+        ];
     }
 
     private function tls(MetricsWriter $output, \DateTimeImmutable $start, \DateTimeImmutable $end): void
@@ -186,14 +300,5 @@ final readonly class MetricsCollector
             ->getQuery()
             ->getSingleScalarResult()
         ;
-    }
-
-    private static function timestamp(mixed $value): int
-    {
-        if ($value instanceof \DateTimeInterface) {
-            return $value->getTimestamp();
-        }
-
-        return new \DateTimeImmutable((string) $value, new \DateTimeZone('UTC'))->getTimestamp();
     }
 }

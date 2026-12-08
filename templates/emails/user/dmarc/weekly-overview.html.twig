@@ -3,15 +3,15 @@
 {% import _self as weekly %}
 
 {#
-    The weekly overview leads with a verdict, then four numbers, then up to
-    three things to look at, then every domain. Anything deeper is one click
-    away in the dashboard.
+    The weekly overview leads with a verdict, then four numbers, then every
+    thing to look at, then the domains. The dashboard does not repeat the
+    things to look at, so the email lists them all. Anything deeper is one
+    click away in the dashboard.
 #}
 
 {% set attention = overview.domainsNeedingAttention %}
 {% set traffic = overview.traffic %}
 {% set previous = overview.previousTraffic %}
-{% set findings_shown = 3 %}
 {% set domains_shown = 10 %}
 {% set amber = '#b45309' %}
 {% set green = '#15803d' %}
@@ -59,6 +59,14 @@
     {%- endif -%}
 {% endmacro %}
 
+{# "the mailbox "Reports"", "the mailboxes "A" and "B"" #}
+{% macro mailboxes(names) %}{{ names|length == 1 ? 'the mailbox' : 'the mailboxes' }} {{ names|map(n => '"' ~ n ~ '"')|join(', ', ' and ') }}{% endmacro %}
+
+{# A link to the domain's page under a finding, where DMARCo knows the domain. #}
+{% macro domain_link(domain) %}
+    {%- if domain.domainId %}<br><a href="{{ frontend_url }}/domains/{{ domain.domainId }}" style="color: #c2540a; font-size: 13px;">Open {{ domain.domain }}</a>{% endif -%}
+{% endmacro %}
+
 {% macro kpi(label, value, change, value_color, change_color) %}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
@@ -74,7 +82,9 @@
 {% block header_label %}Weekly overview{% endblock %}
 
 {% block preheader %}
-    {%- if not overview.hasReports -%}
+    {%- if not overview.hasReports and overview.hasFailingMailboxes -%}
+        No DMARC reports arrived this week, and DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}.
+    {%- elseif not overview.hasReports -%}
         No DMARC reports arrived this week.
     {%- elseif attention is not empty -%}
         {%- set first = attention|first -%}
@@ -97,6 +107,8 @@
         {{ ui.title((attention|first).domain ~ ' needs attention') }}
     {% elseif attention|length > 1 %}
         {{ ui.title(attention|length ~ ' domains need attention') }}
+    {% elseif overview.hasFailingMailboxes %}
+        {{ ui.title(overview.failingMailboxes|length == 1 ? 'A mailbox cannot be read' : 'Mailboxes cannot be read') }}
     {% else %}
         {{ ui.title('No issues this week') }}
     {% endif %}
@@ -104,7 +116,7 @@
     {# Verdict #}
     {% if not overview.hasReports %}
         {% set box_background, box_border = '#f4f3f6', '#cfcdd4' %}
-    {% elseif attention is not empty %}
+    {% elseif attention is not empty or overview.hasFailingMailboxes %}
         {% set box_background, box_border = '#fff7ed', '#f59e0b' %}
     {% else %}
         {% set box_background, box_border = '#f0fdf4', '#22c55e' %}
@@ -112,7 +124,10 @@
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 24px 0;">
         <tr>
             <td bgcolor="{{ box_background }}" style="background-color: {{ box_background }}; border-left: 4px solid {{ box_border }}; border-radius: 4px; padding: 14px 16px; font-size: 15px; line-height: 1.5;">
-                {% if not overview.hasReports %}
+                {% if not overview.hasReports and overview.hasFailingMailboxes %}
+                    No DMARC aggregate reports arrived for your domains this week, and DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, which is the likely reason.
+                    <a href="{{ frontend_url }}/platform?tab=intake" style="color: #c2540a;">The Platform page says why</a>.
+                {% elseif not overview.hasReports %}
                     No DMARC aggregate reports arrived for your domains this week. If you expected some, check that each domain's DMARC record sends them here:<br>
                     <code style="font-family: Menlo, Consolas, monospace; font-size: 13px; word-break: break-all;">rua=mailto:{{ overview.reportAddress }}</code>
                 {% elseif attention is not empty %}
@@ -142,6 +157,13 @@
             </td>
         </tr>
     </table>
+
+    {% if overview.hasReports and overview.hasFailingMailboxes %}
+        <p style="margin: -12px 0 24px 0; font-size: 14px; line-height: 1.5; color: {{ amber }};">
+            DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, so some reports may be missing from this overview.
+            <a href="{{ frontend_url }}/platform?tab=intake" style="color: #c2540a;">The Platform page says why</a>.
+        </p>
+    {% endif %}
 
     {% if overview.hasReports %}
         {# Four numbers, two by two #}
@@ -191,7 +213,7 @@
     {% if overview.findings is not empty %}
         <h2 style="margin: 0 0 12px 0; font-size: 16px; font-weight: 700;">What to look at</h2>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 28px 0; font-size: 14px; line-height: 1.5;">
-            {% for finding in overview.findings|slice(0, findings_shown) %}
+            {% for finding in overview.findings %}
                 {% set domain = finding.domain %}
                 {% set bottom = loop.last ? '0' : '14px' %}
                 {% set informational = finding.type.value in ['new_domain', 'quiet_domain'] %}
@@ -210,25 +232,31 @@
                                 {{ finding.delivered|number_format }} {{ finding.delivered == 1 ? 'was' : 'were' }} delivered and {{ blocked|number_format }} {{ blocked == 1 ? 'was' : 'were' }} {{ weekly.blocked_verb(finding.quarantined, finding.rejected) }}.
                             {% endif %}
                             If you use this service, set up DKIM signing for {{ domain.domain }} in its settings{% if finding.delivered > 0 and not domain.isEnforced %} before you tighten the policy{% endif %}.
+                            {{ weekly.domain_link(domain) }}
                         {% elseif finding.type.value == 'delivered_failures' %}
                             <strong>Failing mail was still delivered as {{ domain.domain }}.</strong>
                             {{ weekly.count(finding.delivered, 'message', 'messages') }} that failed DMARC reached receivers{{ weekly.why_delivered(domain) }}.
                             {{ finding.delivered == 1 ? 'It' : 'They' }} came from {{ weekly.sources(finding, false) }}.
                             {{ weekly.next_step(domain) }}
+                            {{ weekly.domain_link(domain) }}
                         {% elseif finding.type.value == 'new_domain' %}
                             <strong>{{ domain.domain }} started reporting.</strong>
                             Its first reports arrived this week: {{ weekly.count(domain.traffic.messages, 'message', 'messages') }}, {{ weekly.percent(domain.traffic.passRate) }} passed DMARC{% if domain.policy %}, policy p={{ domain.policy }}{% endif %}.
+                            {{ weekly.domain_link(domain) }}
                         {% else %}
                             <strong>{{ domain.domain }} sent no reports.</strong>
-                            The week before, reports covered {{ weekly.count(finding.messages, 'message', 'messages') }} from it. If it still sends mail, check that its DMARC record sends reports to <span style="word-break: break-all;">{{ overview.reportAddress }}</span>.
+                            The week before, reports covered {{ weekly.count(finding.messages, 'message', 'messages') }} from it.
+                            {% if overview.hasFailingMailboxes %}
+                                DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, which may be why. If the reports still do not come once it works again, check that the domain's DMARC record sends them to <span style="word-break: break-all;">{{ overview.reportAddress }}</span>.
+                            {% else %}
+                                If it still sends mail, check that its DMARC record sends reports to <span style="word-break: break-all;">{{ overview.reportAddress }}</span>.
+                            {% endif %}
+                            {{ weekly.domain_link(domain) }}
                         {% endif %}
                     </td>
                 </tr>
             {% endfor %}
         </table>
-        {% if overview.findings|length > findings_shown %}
-            <p style="margin: -16px 0 28px 22px; font-size: 13px; color: {{ muted }};">{{ overview.findings|length - findings_shown }} more in the dashboard.</p>
-        {% endif %}
     {% endif %}
 
     {% if overview.hasReports %}
@@ -242,7 +270,8 @@
             </tr>
             {% for domain in overview.domains|slice(0, domains_shown) %}
                 {% set line = loop.last ? '' : ' border-bottom: 1px solid #efeef2;' %}
-                {% set policy_label = domain.policy ? 'p=' ~ domain.policy ~ (domain.coversPartOfMail ? ', pct=' ~ domain.policyPercent : '') ~ (domain.subdomainPolicy and domain.subdomainPolicy != domain.policy ? ', sp=' ~ domain.subdomainPolicy : '') : 'policy unknown' %}
+                {% set policy_label = (domain.policyLabel ?? 'policy unknown') ~ (domain.previousPolicyLabel ? ' (was ' ~ domain.previousPolicyLabel ~ ')' : '') %}
+                {% set points = domain.passRateChangePoints %}
                 <tr>
                     <td style="padding: 10px 0;{{ line }} word-break: break-word;">
                         <span style="color: {{ domain.needsAttention ? '#f59e0b' : '#22c55e' }};">&#9679;</span>
@@ -251,7 +280,10 @@
                         <div style="padding-left: 15px; font-size: 12px; color: {{ muted }};">{{ policy_label }}</div>
                     </td>
                     <td align="right" valign="top" style="padding: 10px 0 10px 12px;{{ line }} white-space: nowrap;">{{ domain.traffic.messages|number_format }}</td>
-                    <td align="right" valign="top" style="padding: 10px 0 10px 12px;{{ line }} white-space: nowrap;{% if domain.needsAttention %} color: {{ amber }}; font-weight: 600;{% endif %}">{{ weekly.percent(domain.traffic.passRate) }}</td>
+                    <td align="right" valign="top" style="padding: 10px 0 10px 12px;{{ line }} white-space: nowrap;">
+                        <span style="{% if domain.needsAttention %}color: {{ amber }}; font-weight: 600;{% endif %}">{{ weekly.percent(domain.traffic.passRate) }}</span>
+                        {% if points is not null and points|abs >= 0.05 %}<div style="font-size: 12px; color: {{ points > 0 ? green : amber }};">{{ points > 0 ? '▲' : '▼' }} {{ points|abs|number_format(1) }} pts</div>{% endif %}
+                    </td>
                 </tr>
             {% endfor %}
         </table>
@@ -260,10 +292,17 @@
         {% endif %}
     {% endif %}
 
-    {# SMTP TLS and failure reports, when any arrived #}
+    {# Failure and SMTP TLS reports, when any arrived #}
     {% set tls_failing = overview.tlsDomainsWithFailures %}
     {% if overview.hasTlsReports or overview.failureReportCount > 0 %}
-        <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 700;">TLS and failure reports</h2>
+        <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 700;">Failure and TLS reports</h2>
+        {% if overview.failureReportCount > 0 %}
+            {% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
+            <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.5;">
+                {{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{% if overview.failureReports|length > 5 %}, and others{% endif %}.
+                <a href="{{ frontend_url }}/failure-reports" style="color: #c2540a;">See the failure reports</a>.
+            </p>
+        {% endif %}
         {% if overview.hasTlsReports %}
             {% set tls_total = overview.tlsSuccessfulSessions + overview.tlsFailedSessions %}
             <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.5;">
@@ -287,14 +326,13 @@
                 {% endif %}
             {% endif %}
         {% endif %}
-        {% if overview.failureReportCount > 0 %}
-            {% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
-            <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.5;">
-                {{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{% if overview.failureReports|length > 5 %}, and others{% endif %}.
-                <a href="{{ frontend_url }}/failure-reports" style="color: #c2540a;">See the failure reports</a>.
-            </p>
-        {% endif %}
         <div style="height: 20px; line-height: 20px; font-size: 1px;">&nbsp;</div>
+    {% endif %}
+
+    {% if overview.availableUpdate %}
+        <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.5;">
+            DMARCo {{ overview.availableUpdate }} is out. <a href="https://github.com/dmarcoapp/dmarcoapp#upgrading" style="color: #c2540a;">How to upgrade</a>.
+        </p>
     {% endif %}
 
     {# Where to go next #}
@@ -316,7 +354,12 @@
         {%- if organizations is not empty %} from
             {% if overview.reportingOrganizations|length > 5 %}{{ organizations|join(', ') }}, and others{% elseif organizations|length == 2 %}{{ organizations|join(' and ') }}{% else %}{{ organizations|join(', ', ', and ') }}{% endif %}
         {%- endif %},
-        compared with <span style="white-space: nowrap;">{{ overview.previousPeriodLabel }}</span>.<br>
+        compared with <span style="white-space: nowrap;">{{ overview.previousPeriodLabel }}</span>.
+        Weeks run Monday to Sunday in UTC, the time zone reports use.<br>
+    {%- endif %}
+    {%- set other_reports = [overview.failureReportCount > 0 ? weekly.count(overview.failureReportCount, 'failure report', 'failure reports') : null, overview.tlsReportCount > 0 ? weekly.count(overview.tlsReportCount, 'TLS report', 'TLS reports') : null]|filter(r => r is not null) -%}
+    {%- if other_reports is not empty %}
+        The week also brought {{ other_reports|join(' and ') }}.<br>
     {%- endif %}
     You get this every Tuesday because weekly overviews are sent to {{ recipient }}.
     <a href="{{ frontend_url }}/platform?tab=notifications" style="color: #6b6676;">Change notification settings</a>.

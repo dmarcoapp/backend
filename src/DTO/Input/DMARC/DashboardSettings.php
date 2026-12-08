@@ -9,7 +9,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 final readonly class DashboardSettings
 {
     public function __construct(
-        #[Assert\Choice(choices: [7, 14, 30])]
+        #[Assert\Choice(choices: [7, 14, 30, 90])]
         public int $periodDays = 7,
     ) {}
 }

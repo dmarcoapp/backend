@@ -41,7 +41,7 @@ final class NotificationCenterTest extends ApiIntegrationTestCase
 
         $summary = $this->call('GET', '/v1/notifications/summary');
         self::assertSame(2, $summary['body']['unseen']);
-        self::assertSame([], $summary['body']['unacknowledged']);
+        self::assertSame(['unseen' => 2], $summary['body']);
 
         $filtered = $this->call('GET', '/v1/notifications?filter[eq:event]=domain_inactive');
         self::assertSame([$older->getId()->toRfc4122()], array_column($filtered['body']['items'], 'id'));
@@ -66,23 +66,15 @@ final class NotificationCenterTest extends ApiIntegrationTestCase
         self::assertSame([$third->getId()->toRfc4122()], array_column($unseen['body']['items'], 'id'));
     }
 
-    public function testAccountSecurityNotificationsWaitForAConfirmation(): void
+    public function testAccountSecurityNotificationsAreSeenLikeAnyOther(): void
     {
-        $login = $this->store(NotificationEvent::LOGIN_UNUSUAL, '-1 hour');
-        $this->store(NotificationEvent::DOMAIN_INACTIVE, '-30 minutes');
+        $changed = $this->store(NotificationEvent::PASSWORD_CHANGED, '-1 hour');
+        $this->store(NotificationEvent::LOGIN_UNUSUAL, '-20 minutes');
+        self::assertSame(2, $this->call('GET', '/v1/notifications/summary')['body']['unseen']);
 
-        $summary = $this->call('GET', '/v1/notifications/summary');
-        self::assertSame([$login->getId()->toRfc4122()], array_column($summary['body']['unacknowledged'], 'id'));
-        self::assertTrue($summary['body']['unacknowledged'][0]['needsAcknowledgment']);
-
-        // Seeing it is not confirming it.
-        $this->call('POST', '/v1/notifications/'.$login->getId()->toRfc4122().'/seen');
-        self::assertCount(1, $this->call('GET', '/v1/notifications/summary')['body']['unacknowledged']);
-
-        $acknowledged = $this->call('POST', '/v1/notifications/'.$login->getId()->toRfc4122().'/acknowledge');
-        self::assertSame(200, $acknowledged['status']);
-        self::assertFalse($acknowledged['body']['needsAcknowledgment']);
-        self::assertSame([], $this->call('GET', '/v1/notifications/summary')['body']['unacknowledged']);
+        $this->call('POST', '/v1/notifications/'.$changed->getId()->toRfc4122().'/seen');
+        self::assertSame(1, $this->call('GET', '/v1/notifications/summary')['body']['unseen']);
+        self::assertSame(404, $this->call('POST', '/v1/notifications/'.$changed->getId()->toRfc4122().'/acknowledge')['status']);
     }
 
     public function testAPasswordChangeIsKeptForTheDashboard(): void

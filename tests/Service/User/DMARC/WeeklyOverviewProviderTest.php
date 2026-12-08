@@ -254,6 +254,8 @@ final class WeeklyOverviewProviderTest extends TestCase
             new MockClock($now.' UTC'),
             $tlsReportRepository ?? self::createStub(TlsReportRepository::class),
             $failureReportRepository ?? self::createStub(FailureReportRepository::class),
+            PlatformSettingsTestFactory::intakeStatus(),
+            PlatformSettingsTestFactory::releaseChecker(),
         )->provide();
     }
 

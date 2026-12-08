@@ -14,14 +14,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
- * Someone who signed in with a stolen password must not be able to confirm
- * the notification their sign-in raised, from that sign-in or from another
- * one they start after it.
+ * A sign-in keeps its id through refreshes and a password change, and only a
+ * password, not a refresh, counts as signing in from a new address.
  *
  * @internal
  */
 #[CoversClass(SignInSession::class)]
-final class SignInConfirmationTest extends ApiIntegrationTestCase
+final class SignInSessionTest extends ApiIntegrationTestCase
 {
     private const string EMAIL = 'owner@example.com';
     private const string PASSWORD = 'Str0ngPassw0rd!@#';
@@ -38,25 +37,14 @@ final class SignInConfirmationTest extends ApiIntegrationTestCase
         $this->createAccount(self::EMAIL, self::PASSWORD);
     }
 
-    public function testOnlyASignInFromBeforeCanConfirmANewAddress(): void
+    public function testANewAddressOnlyInforms(): void
     {
         $owner = $this->signIn(self::HOME);
-        $intruder = $this->signIn(self::ELSEWHERE);
+        $this->signIn(self::ELSEWHERE);
 
-        $id = $this->unacknowledged($intruder['token'])['id'];
-        self::assertFalse($this->unacknowledged($intruder['token'])['confirmableHere']);
-        self::assertSame(409, $this->acknowledge($intruder['token'], $id));
-
-        // Signing in again is a later sign-in, not an earlier one.
-        $again = $this->signIn(self::ELSEWHERE);
-        self::assertSame(409, $this->acknowledge($again['token'], $id));
-
-        // Nor does a refresh make the intruder's sign-in any older.
-        $refreshed = $this->refresh($intruder['refresh_token'], self::ELSEWHERE);
-        self::assertSame(409, $this->acknowledge($refreshed['token'], $id));
-
-        self::assertTrue($this->unacknowledged($owner['token'])['confirmableHere']);
-        self::assertSame(200, $this->acknowledge($owner['token'], $id));
+        $list = $this->send('GET', '/v1/notifications', $owner['token']);
+        self::assertSame([NotificationEvent::LOGIN_UNUSUAL->value], array_column($list['body']['items'], 'event'));
+        self::assertSame(['unseen' => 1], $this->send('GET', '/v1/notifications/summary', $owner['token'])['body']);
     }
 
     public function testASignInKeepsItsIdThroughRefreshesAndAPasswordChange(): void
@@ -90,17 +78,6 @@ final class SignInConfirmationTest extends ApiIntegrationTestCase
         self::assertSame(2, $this->entityManager->getRepository(AuthLog::class)->count([]));
     }
 
-    public function testATokenFromBeforeSignInsHadIdsCountsAsOlder(): void
-    {
-        $this->signIn(self::HOME);
-        $this->signIn(self::ELSEWHERE);
-        $old = self::getContainer()->get(JWTEncoderInterface::class)->encode(['username' => self::EMAIL, 'exp' => time() + 600]);
-
-        $notification = $this->unacknowledged($old);
-        self::assertTrue($notification['confirmableHere']);
-        self::assertSame(200, $this->acknowledge($old, $notification['id']));
-    }
-
     /**
      * @return array{token: string, refresh_token: string}
      */
@@ -131,23 +108,6 @@ final class SignInConfirmationTest extends ApiIntegrationTestCase
         self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
 
         return json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function unacknowledged(string $token): array
-    {
-        $summary = $this->send('GET', '/v1/notifications/summary', $token);
-        self::assertCount(1, $summary['body']['unacknowledged']);
-        self::assertSame(NotificationEvent::LOGIN_UNUSUAL->value, $summary['body']['unacknowledged'][0]['event']);
-
-        return $summary['body']['unacknowledged'][0];
-    }
-
-    private function acknowledge(string $token, string $id): int
-    {
-        return $this->send('POST', '/v1/notifications/'.$id.'/acknowledge', $token)['status'];
     }
 
     private function claim(string $token): ?string

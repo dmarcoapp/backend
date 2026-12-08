@@ -21,9 +21,11 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
+use Symfony\Component\Uid\Uuid;
 use Symfonycasts\MicroMapper\MicroMapperInterface;
 
 #[IsGranted('ROLE_USER')]
@@ -78,6 +80,7 @@ final class DomainController extends AbstractController
     }
 
     #[OA\Get(
+        description: 'The domain is named by its id or, for links that only know the name, by its name.',
         summary: 'Gets a single domain.',
         security: [['Bearer' => []]],
     )]
@@ -86,13 +89,19 @@ final class DomainController extends AbstractController
         description: 'A single domain.',
         content: new Model(type: DomainApi::class)
     )]
+    #[OA\Response(response: 404, description: 'No domain has that id or name.')]
     #[OA\Tag(name: 'DMARC')]
     #[Route('/v1/dmarc/domains/{domain}', name: 'app_domains_get', methods: [Request::METHOD_GET])]
     public function get(
-        Domain $domain,
+        string $domain,
     ): JsonResponse {
+        $found = Uuid::isValid($domain) ? $this->repository->find($domain) : $this->repository->findOneByName($domain);
+        if (!$found instanceof Domain) {
+            throw new NotFoundHttpException('The domain was not found.');
+        }
+
         return new JsonResponse(
-            $this->microMapper->map($domain, DomainApi::class)
+            $this->microMapper->map($found, DomainApi::class)
         );
     }
 

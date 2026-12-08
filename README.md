@@ -334,21 +334,54 @@ replaces it and shows it once, and `DELETE` revokes it. Only a hash of it is
 kept. A request without the token gets `401`.
 
 Every metric is a gauge. The report numbers cover the last seven full days in
-UTC, so they do not grow forever:
+UTC, so they do not grow forever. The ones ending in `_yesterday` cover the
+last full day alone, which an alert notices a day after a change rather than a
+week:
 
 | Metric | Labels | What it is |
 | --- | --- | --- |
 | `dmarco_info` | `version` | The running backend version |
+| `dmarco_update_available` | `latest_version` | `1` when a newer release is out, only while the update check is on |
 | `dmarco_domains` | | Domains DMARCo has received DMARC reports for |
-| `dmarco_last_report_received_timestamp_seconds` | | When the latest DMARC report arrived |
+| `dmarco_domain_active` | `domain` | `0` once three checks over three days found the domain gone from DNS |
+| `dmarco_domain_policy` | `domain`, `policy`, `subdomain_policy` | The DMARC policy the domain publishes; the value is its `pct=` |
+| `dmarco_reports` | `type` | Reports of each type: `aggregate`, `tls`, or `failure` |
+| `dmarco_report_last_received_timestamp_seconds` | `type` | When the latest report of each type arrived |
+| `dmarco_last_report_received_timestamp_seconds` | | The same as `type="aggregate"` above |
 | `dmarco_dmarc_messages` | `domain`, `result` | Messages in DMARC reports, `pass` or `fail` |
+| `dmarco_dmarc_messages_failed_delivered` | `domain` | Messages that failed DMARC and were delivered all the same |
 | `dmarco_dmarc_messages_quarantined_or_rejected` | `domain` | Messages receivers quarantined or rejected |
+| `dmarco_dmarc_messages_yesterday` | `domain`, `result` | `dmarco_dmarc_messages` for yesterday |
+| `dmarco_dmarc_messages_failed_delivered_yesterday` | `domain` | `dmarco_dmarc_messages_failed_delivered` for yesterday |
 | `dmarco_tls_sessions` | `domain`, `result` | SMTP TLS sessions, `successful` or `failed` |
 | `dmarco_failure_reports` | `domain` | Failure reports received |
 | `dmarco_mailbox_up` | `mailbox` | Whether the last read of a mailbox succeeded |
 | `dmarco_mailbox_consecutive_failures` | `mailbox` | Failed reads since the last one that succeeded |
 | `dmarco_mailbox_last_success_timestamp_seconds` | `mailbox` | When a mailbox was last read |
 | `dmarco_queue_messages` | `queue` | Messages waiting in `async`, `async_low`, and `failed` |
+
+Aggregate and TLS reports count by the day they began, failure reports by the
+day they arrived. A mailbox that is switched off has no series at all, so an
+alert on `absent()` fires when you switch one off.
+
+Some alerts worth having:
+
+```yaml
+groups:
+  - name: dmarco
+    rules:
+      - alert: DmarcoMailboxDown
+        expr: dmarco_mailbox_up == 0
+        for: 1h
+      - alert: DmarcoNoAggregateReports
+        expr: time() - dmarco_report_last_received_timestamp_seconds{type="aggregate"} > 2 * 86400
+      - alert: DmarcoDomainGoneFromDns
+        expr: dmarco_domain_active == 0
+      - alert: DmarcoFailedQueue
+        expr: dmarco_queue_messages{queue="failed"} > 0
+      - alert: DmarcoUpdateAvailable
+        expr: dmarco_update_available == 1
+```
 
 ## MCP endpoint
 
@@ -401,8 +434,7 @@ and 100 an hour in all.
 
 Everything DMARCo has to say is kept as a notification, listed through
 `/v1/notifications` and kept for a year. `/v1/notifications/summary` counts the
-unseen ones, which the dashboard shows as a badge, and returns the account
-security notifications still waiting for a confirmation.
+unseen ones, which the dashboard shows as a badge.
 
 | Kind | When |
 | --- | --- |
@@ -431,13 +463,11 @@ about 35 minutes, and the outcome is kept on the notification and on the
 channel.
 
 The account security kinds never go to a channel, which may be shared. They are
-emailed to the account's address, when outgoing mail is set up, and stay in
-front of the operator on the dashboard until confirmed through
-`/v1/notifications/{id}/acknowledge`. A sign-in from a new address can only be
-confirmed by a sign-in that started before it, so a stolen password cannot
-clear its own trace: every access token carries the id of the sign-in it
-belongs to, a UUIDv7 kept through refreshes, in its `sid` claim. A token
-refresh is not a sign-in, and raises nothing.
+emailed to the account's address, when outgoing mail is set up, and shown on the
+dashboard. They only inform, with nothing to confirm: if it was someone else,
+the operator changes the password on the profile page, which signs out every
+other session, or with `app:user:reset-password` on the server. A token refresh is not
+a sign-in, and raises nothing.
 
 A webhook gets a `POST` with a JSON body:
 

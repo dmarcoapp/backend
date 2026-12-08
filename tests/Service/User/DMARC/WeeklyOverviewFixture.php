@@ -151,6 +151,76 @@ final class WeeklyOverviewFixture
         );
     }
 
+    /**
+     * A domain that tightened its policy and passes more often, another that
+     * went quiet while a mailbox fails, a newer release, and TLS reports.
+     */
+    public static function changesAndAFailingMailbox(): WeeklyOverview
+    {
+        $domain = self::domain(
+            'example.com',
+            2,
+            'quarantine',
+            new TrafficTotals(1000, 950, 0, 50),
+            previousTraffic: new TrafficTotals(900, 810, 90, 0),
+            previousPolicy: 'none',
+        );
+        $quiet = self::domain('example.net', 3, null, new TrafficTotals());
+
+        return self::overview(
+            traffic: $domain->traffic,
+            previousTraffic: new TrafficTotals(1400, 1210, 90, 0),
+            domains: [$domain],
+            findings: [new Finding(type: WeeklyFindingType::QUIET_DOMAIN, domain: $quiet, messages: 500)],
+            tlsDomains: [['domain' => 'example.com', 'successfulSessions' => 90, 'failedSessions' => 0]],
+            failureReports: [['domain' => 'example.com', 'count' => 2]],
+            tlsReportCount: 3,
+            failingMailboxes: ['Reports'],
+            availableUpdate: '0.11',
+        );
+    }
+
+    public static function withoutReportsAndAFailingMailbox(): WeeklyOverview
+    {
+        return self::overview(
+            traffic: new TrafficTotals(),
+            previousTraffic: new TrafficTotals(),
+            domains: [],
+            findings: [],
+            reportCount: 0,
+            reportingOrganizations: [],
+            failingMailboxes: ['Reports', 'Backup'],
+        );
+    }
+
+    /**
+     * More domains needing attention than a channel message names.
+     */
+    public static function manyDomainsNeedingAttention(int $count): WeeklyOverview
+    {
+        $domains = [];
+        $findings = [];
+        for ($i = 1; $i <= $count; ++$i) {
+            $domain = self::domain(sprintf('d%d.example', $i), $i, 'none', new TrafficTotals(100, 90, 10, 0), needsAttention: true);
+            $domains[] = $domain;
+            $findings[] = new Finding(
+                type: WeeklyFindingType::DELIVERED_FAILURES,
+                domain: $domain,
+                messages: 10,
+                delivered: 10,
+                sourceCount: 1,
+                topSource: new SourceSummary(sprintf('203.0.113.%d', $i), null, null, 10),
+            );
+        }
+
+        return self::overview(
+            traffic: new TrafficTotals(100 * $count, 90 * $count, 10 * $count, 0),
+            previousTraffic: new TrafficTotals(),
+            domains: $domains,
+            findings: $findings,
+        );
+    }
+
     public static function withoutReports(): WeeklyOverview
     {
         return self::overview(
@@ -172,6 +242,8 @@ final class WeeklyOverviewFixture
         bool $isNew = false,
         ?int $percent = 100,
         ?string $subdomainPolicy = null,
+        ?TrafficTotals $previousTraffic = null,
+        ?string $previousPolicy = null,
     ): DomainSummary {
         return new DomainSummary(
             domain: $name,
@@ -182,6 +254,9 @@ final class WeeklyOverviewFixture
             isNew: $isNew,
             needsAttention: $needsAttention,
             traffic: $traffic,
+            previousTraffic: $previousTraffic,
+            previousPolicy: $previousPolicy,
+            previousPolicyPercent: null === $previousPolicy ? null : 100,
         );
     }
 
@@ -191,6 +266,7 @@ final class WeeklyOverviewFixture
      * @param list<string>        $reportingOrganizations
      * @param list<array{domain: string, successfulSessions: int, failedSessions: int}> $tlsDomains
      * @param list<array{domain: null|string, count: int}>                              $failureReports
+     * @param list<string>                                                              $failingMailboxes
      */
     private static function overview(
         TrafficTotals $traffic,
@@ -201,6 +277,9 @@ final class WeeklyOverviewFixture
         array $reportingOrganizations = ['google.com', 'Enterprise Outlook', 'Yahoo'],
         array $tlsDomains = [],
         array $failureReports = [],
+        int $tlsReportCount = 0,
+        array $failingMailboxes = [],
+        ?string $availableUpdate = null,
     ): WeeklyOverview {
         return new WeeklyOverview(
             periodStart: new \DateTimeImmutable('2026-10-12 00:00:00'),
@@ -216,6 +295,9 @@ final class WeeklyOverviewFixture
             reportAddress: 'postbox-token@aggregate-reports.example.test',
             tlsDomains: $tlsDomains,
             failureReports: $failureReports,
+            tlsReportCount: $tlsReportCount,
+            failingMailboxes: $failingMailboxes,
+            availableUpdate: $availableUpdate,
         );
     }
 }

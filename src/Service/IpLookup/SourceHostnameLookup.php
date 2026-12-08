@@ -46,7 +46,6 @@ final readonly class SourceHostnameLookup
             throw new \InvalidArgumentException('Invalid IP address');
         }
 
-        /** @var array{hostname: null|string, hostnameVerified: bool} $found */
         $found = $this->ipLookupCachePool->get('source_hostname_'.bin2hex($packed), function (ItemInterface $item, bool &$save) use ($packed): array {
             $item->expiresAfter(self::CACHE_TTL);
 

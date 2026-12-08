@@ -33,6 +33,8 @@ final class WeeklyOverviewMailerTest extends TestCase
     {
         self::assertSame('DMARC weekly, Oct 12–18: no issues found', WeeklyOverviewMailer::subject(WeeklyOverviewFixture::healthy()));
         self::assertSame('DMARC weekly, Oct 12–18: no reports received', WeeklyOverviewMailer::subject(WeeklyOverviewFixture::withoutReports()));
+        self::assertSame('DMARC weekly, Oct 12–18: no reports received, a mailbox cannot be read', WeeklyOverviewMailer::subject(WeeklyOverviewFixture::withoutReportsAndAFailingMailbox()));
+        self::assertSame('DMARC weekly, Oct 12–18: a mailbox cannot be read', WeeklyOverviewMailer::subject(WeeklyOverviewFixture::changesAndAFailingMailbox()));
 
         $attention = static fn (string $name): DomainSummary => new DomainSummary(
             domain: $name,

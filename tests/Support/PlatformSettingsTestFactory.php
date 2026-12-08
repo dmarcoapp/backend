@@ -6,10 +6,19 @@ namespace App\Tests\Support;
 
 use App\Entity\Platform\PlatformSettings;
 use App\Entity\Intake\Mailbox;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\Intake\MailboxRepository;
 use App\Repository\Platform\PlatformSettingsRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Service\Email\AggregateReportPostboxAddressProvider;
 use App\Service\Intake\IntakeAddresses;
+use App\Service\Intake\IntakeStatus;
+use App\Service\Release\ReleaseChecker;
+use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use App\Service\Platform\LegacyEnvironment;
 use App\Service\Platform\PlatformSettingsProvider;
 use App\Service\Security\SecretBox;
@@ -61,5 +70,43 @@ final class PlatformSettingsTestFactory
     public static function gatewaySettings(string $token, string $domain): PlatformSettings
     {
         return new PlatformSettings($token)->setReportAddressDomain($domain)->setApiIntakeEnabled(true)->setWebhookEnabled(true);
+    }
+
+    /**
+     * The intake status over the given mailboxes, enabled or not.
+     *
+     * @param list<Mailbox> $mailboxes
+     */
+    public static function intakeStatus(array $mailboxes = []): IntakeStatus
+    {
+        $stub = new \ReflectionMethod(TestCase::class, 'createStub');
+        $repository = $stub->invoke(null, MailboxRepository::class);
+        assert($repository instanceof MailboxRepository);
+        $repository->method('findAllByName')->willReturn($mailboxes);
+        $entityManager = $stub->invoke(null, EntityManagerInterface::class);
+        assert($entityManager instanceof EntityManagerInterface);
+        $tls = $stub->invoke(null, TlsReportRepository::class);
+        assert($tls instanceof TlsReportRepository);
+        $failure = $stub->invoke(null, FailureReportRepository::class);
+        assert($failure instanceof FailureReportRepository);
+
+        return new IntakeStatus($entityManager, $tls, $failure, $repository);
+    }
+
+    /**
+     * A release checker that runs the given version and, when latest is
+     * given, has the update check on and finds that release on GitHub.
+     */
+    public static function releaseChecker(?string $latest = null, string $version = '0.10'): ReleaseChecker
+    {
+        $client = new MockHttpClient(static fn (): MockResponse => new MockResponse((string) json_encode(['tag_name' => 'v'.$latest])));
+
+        return new ReleaseChecker(
+            $client,
+            new ArrayAdapter(),
+            self::provider(new PlatformSettings('reporttoken')->setUpdateCheckEnabled(null !== $latest)),
+            new NullLogger(),
+            $version,
+        );
     }
 }

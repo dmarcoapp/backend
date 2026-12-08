@@ -77,6 +77,40 @@ final readonly class ReleaseChecker
         });
     }
 
+    /**
+     * The latest backend release when it is newer than the running one, or
+     * null when it is not, when either is unknown, or while the update check
+     * is off. The dashboard ships with the same minor release, so the
+     * backend's number stands for both.
+     */
+    public function availableUpdate(): ?string
+    {
+        $current = $this->currentVersion();
+        $latest = ltrim(trim((string) ($this->latest()['backend'] ?? '')), 'vV');
+        if ('dev' === $current || 1 !== preg_match(self::VERSION_PATTERN, $latest)) {
+            return null;
+        }
+
+        return self::compare($latest, $current) > 0 ? $latest : null;
+    }
+
+    /**
+     * Negative when a is older than b, positive when newer; "0.10" equals "0.10.0".
+     */
+    private static function compare(string $a, string $b): int
+    {
+        $left = array_map(intval(...), explode('.', $a));
+        $right = array_map(intval(...), explode('.', $b));
+        for ($i = 0; $i < max(\count($left), \count($right)); ++$i) {
+            $difference = ($left[$i] ?? 0) <=> ($right[$i] ?? 0);
+            if (0 !== $difference) {
+                return $difference;
+            }
+        }
+
+        return 0;
+    }
+
     private function fetch(string $repository): ?string
     {
         try {

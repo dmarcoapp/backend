@@ -9,7 +9,6 @@ use App\Entity\User\User;
 use App\Enum\Auth\AuthLogAction;
 use App\Event\Auth\TwoFactorFailureEvent;
 use App\Repository\User\AuthLogRepository;
-use App\Security\Authentication\SignInSession;
 use App\Service\Notification\NotificationFactory;
 use App\Service\Notification\Notifier;
 use App\Service\User\LoginNotificationMailer;
@@ -33,7 +32,6 @@ final readonly class AuthLogListener
         private LoginNotificationMailer $loginNotificationMailer,
         private NotificationFactory $notificationFactory,
         private Notifier $notifier,
-        private SignInSession $signInSession,
     ) {}
 
     #[AsEventListener(event: Events::AUTHENTICATION_SUCCESS)]
@@ -64,10 +62,7 @@ final readonly class AuthLogListener
             $userAgent = $request->headers->get('User-Agent');
             // The dashboard shows it whether or not email is set up, the
             // email follows the account's own switch.
-            // Raised by this sign-in, so it cannot confirm itself.
-            $this->notifier->notify(
-                $this->notificationFactory->loginUnusual($ip, $userAgent)->setRaisedBySession($this->signInSession->current()),
-            );
+            $this->notifier->notify($this->notificationFactory->loginUnusual($ip, $userAgent));
             $this->loginNotificationMailer->send(
                 $user,
                 $ip,

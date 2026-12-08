@@ -1,7 +1,7 @@
 {% extends 'emails/base.html.twig' %}
 {% import 'emails/macros.html.twig' as ui %}
 
-{% block preheader %}Signed in from {{ ip ?? 'an unknown IP address' }}. If this was not you, reset your password.{% endblock %}
+{% block preheader %}Signed in from {{ ip ?? 'an unknown IP address' }}. If this was not you, change your password.{% endblock %}
 
 {% block content %}
     {{ ui.title('New sign-in to your account') }}
@@ -28,7 +28,9 @@
     </table>
 
     <p style="margin: 0 0 16px 0;">
-        If this was you, there is nothing to do. If it was not, set a new password on your server right away:
+        If this was you, there is nothing to do. If it was not, change your password right away on your
+        <a href="{{ frontend_url }}/profile" style="color: #6b6676;">profile page</a>, which signs out every other
+        session. If you cannot sign in, set a new password on your server:
     </p>
 
     <p style="margin: 0 0 16px 0;">

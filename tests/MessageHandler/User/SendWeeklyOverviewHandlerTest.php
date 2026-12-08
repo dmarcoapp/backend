@@ -101,6 +101,8 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
                 new MockClock('2026-10-20 06:00:00 UTC'),
                 $this->createStub(TlsReportRepository::class),
                 $this->createStub(FailureReportRepository::class),
+                PlatformSettingsTestFactory::intakeStatus(),
+                PlatformSettingsTestFactory::releaseChecker(),
             ),
             NotificationRecorder::factory(),
             $recorder->notifier(),

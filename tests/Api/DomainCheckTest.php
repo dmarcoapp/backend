@@ -43,6 +43,26 @@ final class DomainCheckTest extends ApiIntegrationTestCase
         self::assertGreaterThan(time() - 5, $domain->getLastChecked()?->getTimestamp());
     }
 
+    public function testGetFindsADomainByIdOrByName(): void
+    {
+        $this->createAccount('owner-get@example.com', 'Str0ngPassw0rd!@#');
+        $token = $this->login('owner-get@example.com', 'Str0ngPassw0rd!@#');
+
+        $domain = new Domain('get.example.com');
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
+
+        foreach ([(string) $domain->getId(), 'get.example.com', 'GET.Example.com'] as $key) {
+            $response = $this->requestJson(method: 'GET', uri: '/v1/dmarc/domains/'.$key, headers: $this->authorizeHeaders($token));
+            self::assertSame(200, $response->getStatusCode(), $key);
+            $payload = json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame((string) $domain->getId(), $payload['id']);
+        }
+
+        $missing = $this->requestJson(method: 'GET', uri: '/v1/dmarc/domains/missing.example.com', headers: $this->authorizeHeaders($token));
+        self::assertSame(404, $missing->getStatusCode());
+    }
+
     public function testCheckWorksForADomainNeverChecked(): void
     {
         $this->createAccount('owner-two@example.com', 'Str0ngPassw0rd!@#');

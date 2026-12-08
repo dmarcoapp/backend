@@ -9,8 +9,11 @@ Your DMARCo account was signed in to from an IP address it has not seen before.
   Device      {{ userAgent ?? 'Unknown' }}
   Time        {{ occurredAt|date('Y-m-d H:i T') }}
 
-If this was you, there is nothing to do. If it was not, set a new password on
-your server right away:
+If this was you, there is nothing to do. If it was not, change your password
+right away on your profile page, which signs out every other session:
+{{ frontend_url }}/profile
+
+If you cannot sign in, set a new password on your server:
 
 docker compose exec php bin/console app:user:reset-password
 {% endblock %}

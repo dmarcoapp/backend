@@ -6,17 +6,12 @@ namespace App\Mapper\Notification;
 
 use App\DTO\Output\Notification\NotificationApi;
 use App\Entity\Notification\Notification;
-use App\Security\Authentication\SignInSession;
 use Symfonycasts\MicroMapper\AsMapper;
 use Symfonycasts\MicroMapper\MapperInterface;
 
 #[AsMapper(from: Notification::class, to: NotificationApi::class)]
 final readonly class NotificationEntityToApiMapper implements MapperInterface
 {
-    public function __construct(
-        private SignInSession $signInSession,
-    ) {}
-
     #[\Override]
     public function load(object $from, string $toClass, array $context): NotificationApi
     {
@@ -48,11 +43,8 @@ final readonly class NotificationEntityToApiMapper implements MapperInterface
         $dto->linkPath = $entity->getLinkPath();
         $dto->details = $entity->getDetails();
         $dto->deliveries = $deliveries;
-        $dto->needsAcknowledgment = $entity->needsAcknowledgment();
-        $dto->confirmableHere = $this->signInSession->canConfirm($entity);
         $dto->createdAt = $entity->getCreatedAt();
         $dto->seenAt = $entity->getSeenAt();
-        $dto->acknowledgedAt = $entity->getAcknowledgedAt();
 
         return $dto;
     }

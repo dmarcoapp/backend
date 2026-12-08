@@ -570,6 +570,34 @@ class ReportRepository extends ServiceEntityRepository
     }
 
     /**
+     * Messages that failed DMARC and were delivered all the same, by day,
+     * spread the same way as getMessageCountByDate().
+     *
+     * @return array<string, int>
+     */
+    public function getFailedDeliveredCountByDate(\DatePeriod $period): array
+    {
+        $rows = $this->getEntityManager()->createQueryBuilder()
+            ->select('r.beginDate AS begin', 'r.endDate AS end', 'rr.count AS cnt')
+            ->from(ReportRecord::class, 'rr')
+            ->join('rr.report', 'r')
+            ->andWhere('r.beginDate >= :start')
+            ->andWhere('r.beginDate < :end')
+            ->andWhere('NOT ('.self::ALIGNED.')')
+            ->andWhere('rr.disposition = :delivered')
+            ->setParameter('start', self::spreadWindowStart($period)->format('Y-m-d H:i:s'))
+            ->setParameter('end', $period->getEndDate()->format('Y-m-d H:i:s'))
+            ->setParameter('dkimPass', DKIMAlign::PASS->value)
+            ->setParameter('spfPass', SPFAlign::PASS->value)
+            ->setParameter('delivered', DispositionType::NONE->value)
+            ->getQuery()
+            ->getArrayResult()
+        ;
+
+        return self::countByDay($period, $rows);
+    }
+
+    /**
      * How many days a report covers: one for a report of up to a day, as
      * most reporters send, and its length in whole days, rounded, for a
      * longer one. A date range that makes no sense counts as one day.
@@ -698,6 +726,57 @@ class ReportRepository extends ServiceEntityRepository
             ],
             $topSendingIpsQueryBuilder->getQuery()->getArrayResult(),
         );
+    }
+
+    /**
+     * What the aggregate reports of the period know about these IPs: the
+     * owner and the name they go by.
+     *
+     * @param list<string> $ips
+     *
+     * @return array<string, array{orgName: ?string, orgCountry: ?string, orgAbuseEmail: ?string, orgTechEmail: ?string, hostname: ?string, hostnameVerified: bool, service: ?string}>
+     */
+    public function getSourceInfoByIps(\DatePeriod $period, array $ips): array
+    {
+        if ([] === $ips) {
+            return [];
+        }
+
+        $rows = $this->getEntityManager()->createQueryBuilder()
+            ->select(
+                'rr.sourceIp AS sourceIp',
+                'MAX(rr.sourceIpInfo.orgName) AS orgName',
+                'MAX(rr.sourceIpInfo.orgCountry) AS orgCountry',
+                'MAX(rr.sourceIpInfo.orgAbuseEmail) AS orgAbuseEmail',
+                'MAX(rr.sourceIpInfo.orgTechEmail) AS orgTechEmail',
+                ...self::SOURCE_NAME_SELECTS,
+            )
+            ->from(ReportRecord::class, 'rr')
+            ->join('rr.report', 'r')
+            ->where('r.beginDate >= :startDate')
+            ->andWhere('r.beginDate < :endDate')
+            ->andWhere('r.isProcessed = true')
+            ->andWhere('rr.sourceIp IN (:ips)')
+            ->groupBy('rr.sourceIp')
+            ->setParameter('startDate', $period->getStartDate())
+            ->setParameter('endDate', $period->getEndDate())
+            ->setParameter('ips', $ips)
+            ->getQuery()
+            ->getArrayResult()
+        ;
+
+        $info = [];
+        foreach ($rows as $row) {
+            $info[(string) $row['sourceIp']] = [
+                'orgName' => $row['orgName'] ?? null,
+                'orgCountry' => $row['orgCountry'] ?? null,
+                'orgAbuseEmail' => $row['orgAbuseEmail'] ?? null,
+                'orgTechEmail' => $row['orgTechEmail'] ?? null,
+                ...self::sourceName($row),
+            ];
+        }
+
+        return $info;
     }
 
     public function getSourceCountryDistributionInDatePeriod(\DatePeriod $period, int $limit = 10): array

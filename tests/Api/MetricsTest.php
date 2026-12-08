@@ -7,6 +7,7 @@ namespace App\Tests\Api;
 use App\Entity\DMARC\Domain;
 use App\Repository\Platform\PlatformSettingsRepository;
 use App\Service\Metrics\MetricsToken;
+use App\Service\Release\ReleaseChecker;
 use App\Enum\Email\ReportSource;
 use App\Service\Intake\IncomingReport;
 use App\Service\TLS\TlsReportIngestor;
@@ -29,7 +30,8 @@ final class MetricsTest extends ApiIntegrationTestCase
         $this->removeReportData();
         $this->removeAccounts();
         $settings = self::getContainer()->get(PlatformSettingsRepository::class)->get();
-        $settings->setMetricsEnabled(false)->setMetricsTokenHash(null);
+        // The update check would ask GitHub.
+        $settings->setMetricsEnabled(false)->setMetricsTokenHash(null)->setUpdateCheckEnabled(false);
         $this->entityManager->flush();
     }
 
@@ -74,7 +76,8 @@ final class MetricsTest extends ApiIntegrationTestCase
     {
         $settings = self::getContainer()->get(PlatformSettingsRepository::class)->get();
         $settings->setMetricsEnabled(true);
-        $this->entityManager->persist(new Domain('example.com'));
+        $this->entityManager->persist(new Domain('example.com')->setDmarcRecord('v=DMARC1; p=quarantine; pct=50; sp=none'));
+        $this->entityManager->persist(new Domain('no-record.example'));
         $this->entityManager->flush();
         $token = self::getContainer()->get(MetricsToken::class)->create();
         $this->tlsReport(new \DateTimeImmutable('yesterday', new \DateTimeZone('UTC')), 'recent');
@@ -87,12 +90,44 @@ final class MetricsTest extends ApiIntegrationTestCase
         self::assertSame('text/plain; version=0.0.4; charset=utf-8', $response->headers->get('Content-Type'));
         $body = (string) $response->getContent();
         self::assertMatchesRegularExpression('/^dmarco_info\{version="[^"]+"\} 1$/m', $body);
-        self::assertStringContainsString("# TYPE dmarco_domains gauge\ndmarco_domains 1\n", $body);
-        foreach (['dmarco_dmarc_messages', 'dmarco_tls_sessions', 'dmarco_failure_reports', 'dmarco_mailbox_up', 'dmarco_queue_messages'] as $metric) {
+        self::assertStringContainsString("# TYPE dmarco_domains gauge\ndmarco_domains 2\n", $body);
+        foreach (['dmarco_dmarc_messages', 'dmarco_dmarc_messages_failed_delivered', 'dmarco_dmarc_messages_yesterday', 'dmarco_dmarc_messages_failed_delivered_yesterday', 'dmarco_reports', 'dmarco_report_last_received_timestamp_seconds', 'dmarco_domain_active', 'dmarco_domain_policy', 'dmarco_tls_sessions', 'dmarco_failure_reports', 'dmarco_mailbox_up', 'dmarco_queue_messages'] as $metric) {
             self::assertStringContainsString('# TYPE '.$metric.' gauge', $body);
         }
+        // Off, so not asked.
+        self::assertStringNotContainsString('dmarco_update_available', $body);
+
+        // Only the report of yesterday is in the window.
+        self::assertStringContainsString('dmarco_reports{type="aggregate"} 0'."\n", $body);
+        self::assertStringContainsString('dmarco_reports{type="tls"} 1'."\n", $body);
+        self::assertStringContainsString('dmarco_reports{type="failure"} 0'."\n", $body);
+        self::assertMatchesRegularExpression('/^dmarco_report_last_received_timestamp_seconds\{type="tls"\} \d+$/m', $body);
+        self::assertStringNotContainsString('dmarco_report_last_received_timestamp_seconds{type="aggregate"}', $body);
+
+        self::assertStringContainsString('dmarco_domain_active{domain="example.com"} 1'."\n", $body);
+        self::assertStringContainsString('dmarco_domain_policy{domain="example.com",policy="quarantine",subdomain_policy="none"} 50'."\n", $body);
+        self::assertStringNotContainsString('dmarco_domain_policy{domain="no-record.example"', $body);
         self::assertStringContainsString('dmarco_tls_sessions{domain="example.com",result="successful"} 10'."\n", $body);
         self::assertStringContainsString('dmarco_tls_sessions{domain="example.com",result="failed"} 2'."\n", $body);
+    }
+
+    public function testSaysWhetherANewerReleaseIsOutWhileTheCheckIsOn(): void
+    {
+        $settings = self::getContainer()->get(PlatformSettingsRepository::class)->get();
+        $settings->setMetricsEnabled(true)->setUpdateCheckEnabled(true);
+        $this->entityManager->flush();
+        $token = self::getContainer()->get(MetricsToken::class)->create();
+        // What the daily check found, so GitHub is not asked.
+        $cache = self::getContainer()->get('cache.app');
+        $cache->delete(ReleaseChecker::CACHE_KEY);
+        $cache->get(ReleaseChecker::CACHE_KEY, static fn (): array => ['backend' => '999.0', 'checkedAt' => '2026-12-08T00:00:00+00:00', 'dashboard' => '999.0']);
+
+        $body = (string) $this->scrape($token)->getContent();
+        $cache->delete(ReleaseChecker::CACHE_KEY);
+
+        // The test build calls itself "dev", which is never behind a release;
+        // ReleaseCheckerTest covers the comparison.
+        self::assertStringContainsString("# TYPE dmarco_update_available gauge\ndmarco_update_available 0\n", $body);
     }
 
     private function tlsReport(\DateTimeImmutable $begin, string $id): void

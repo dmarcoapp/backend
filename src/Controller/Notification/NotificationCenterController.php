@@ -13,7 +13,6 @@ use App\DTO\Output\Notification\NotificationSummaryApi;
 use App\Entity\Notification\Notification;
 use App\Entity\User\User;
 use App\Repository\Notification\NotificationRepository;
-use App\Security\Authentication\SignInSession;
 use Doctrine\ORM\EntityManagerInterface;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use OpenApi\Attributes as OA;
@@ -22,7 +21,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
-use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -39,7 +37,6 @@ final class NotificationCenterController extends AbstractController
         private readonly NotificationRepository $notifications,
         private readonly EntityManagerInterface $entityManager,
         private readonly MicroMapperInterface $microMapper,
-        private readonly SignInSession $signInSession,
     ) {}
 
     #[OA\Get(
@@ -74,16 +71,13 @@ final class NotificationCenterController extends AbstractController
         ));
     }
 
-    #[OA\Get(summary: 'How many notifications are unseen, and the account security ones still to be confirmed.', security: [['Bearer' => []]])]
+    #[OA\Get(summary: 'How many notifications are unseen.', security: [['Bearer' => []]])]
     #[OA\Response(response: 200, description: 'The summary.', content: new Model(type: NotificationSummaryApi::class))]
     #[OA\Tag(name: 'Notifications')]
     #[Route('/v1/notifications/summary', name: 'app_notification_summary', methods: [Request::METHOD_GET])]
     public function summary(): JsonResponse
     {
-        return new JsonResponse(new NotificationSummaryApi(
-            $this->notifications->countUnseen(),
-            $this->microMapper->mapMultiple($this->notifications->findUnacknowledged(), NotificationApi::class),
-        ));
+        return new JsonResponse(new NotificationSummaryApi($this->notifications->countUnseen()));
     }
 
     #[OA\Post(summary: 'Marks every notification up to and including the given one seen.', security: [['Bearer' => []]])]
@@ -109,23 +103,6 @@ final class NotificationCenterController extends AbstractController
     public function seen(Notification $notification): JsonResponse
     {
         $notification->markSeen(self::now());
-        $this->entityManager->flush();
-
-        return new JsonResponse($this->microMapper->map($notification, NotificationApi::class));
-    }
-
-    #[OA\Post(summary: 'Confirms an account security notification, which the dashboard shows until then.', security: [['Bearer' => []]])]
-    #[OA\Response(response: 200, description: 'The notification.', content: new Model(type: NotificationApi::class))]
-    #[OA\Response(response: 409, description: 'This sign-in is not older than the one that raised it, so it cannot confirm it.')]
-    #[OA\Tag(name: 'Notifications')]
-    #[Route('/v1/notifications/{notification}/acknowledge', name: 'app_notification_acknowledge', methods: [Request::METHOD_POST])]
-    public function acknowledge(Notification $notification): JsonResponse
-    {
-        if (!$this->signInSession->canConfirm($notification)) {
-            throw new ConflictHttpException('Confirm it from a device that was signed in before this happened.');
-        }
-
-        $notification->acknowledge(self::now());
         $this->entityManager->flush();
 
         return new JsonResponse($this->microMapper->map($notification, NotificationApi::class));

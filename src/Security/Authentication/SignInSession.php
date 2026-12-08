@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Security\Authentication;
 
-use App\Entity\Notification\Notification;
 use App\Entity\RefreshToken;
 use Gesdinet\JWTRefreshTokenBundle\Model\RefreshTokenInterface;
 use Gesdinet\JWTRefreshTokenBundle\Security\Http\Authenticator\Token\PostRefreshTokenAuthenticationToken;
@@ -15,18 +14,13 @@ use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV7;
 
 /**
- * Names each sign-in, so that what one sign-in raised can be told apart from
- * what another one does about it.
+ * Names each sign-in, so that one sign-in can be told apart from another.
  *
  * A sign-in gets a UUIDv7 when the password is checked, and keeps it in every
- * access token it is given, through refreshes, until it is signed out. The
- * time in a UUIDv7 is when the sign-in started, which is what deciding who
- * may confirm a notification needs: only a sign-in older than the one that
- * raised it. Someone who signed in with a stolen password can sign in again,
- * but not earlier.
+ * access token it is given, through refreshes and a password change, until it
+ * is signed out.
  *
- * A token from before this existed carries no id. It is older than any
- * notification that names a sign-in, so it counts as older.
+ * A token from before this existed carries no id.
  */
 final readonly class SignInSession
 {
@@ -50,27 +44,6 @@ final readonly class SignInSession
         $value = $this->requestStack->getMainRequest()?->attributes->get(self::ATTRIBUTE);
 
         return is_string($value) ? $value : null;
-    }
-
-    /**
-     * Whether this request may confirm the notification: when no sign-in
-     * raised it, or when this one started before the one that did.
-     */
-    public function canConfirm(Notification $notification): bool
-    {
-        $raisedBy = self::startedAt($notification->getRaisedBySession());
-        if (null === $raisedBy) {
-            return true;
-        }
-
-        $current = $this->current();
-        if (null === $current) {
-            return true;
-        }
-
-        $startedAt = self::startedAt($current);
-
-        return null !== $startedAt && $startedAt < $raisedBy;
     }
 
     /**
@@ -99,8 +72,7 @@ final readonly class SignInSession
 
     /**
      * The sign-in a refresh continues. A refresh token from before sign-ins
-     * had ids gets one dated when it was issued, so that it stays older than
-     * what was raised since.
+     * had ids gets one dated when it was issued.
      */
     private function fromRefreshToken(): ?string
     {
@@ -121,16 +93,5 @@ final readonly class SignInSession
         $issuedAt = \DateTimeImmutable::createFromInterface($validUntil)->modify(sprintf('-%d seconds', $this->refreshTokenTtl));
 
         return new UuidV7(UuidV7::generate($issuedAt))->toRfc4122();
-    }
-
-    private static function startedAt(?string $session): ?\DateTimeImmutable
-    {
-        if (null === $session || !Uuid::isValid($session)) {
-            return null;
-        }
-
-        $uuid = Uuid::fromString($session);
-
-        return $uuid instanceof UuidV7 ? $uuid->getDateTime() : null;
     }
 }

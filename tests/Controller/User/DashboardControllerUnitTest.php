@@ -12,8 +12,11 @@ use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\TLS\TlsReportRepository;
 use App\Service\User\DashboardMetricsProvider;
+use App\Service\User\DMARC\WeeklyOverviewProvider;
+use App\Tests\Support\PlatformSettingsTestFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
@@ -76,7 +79,32 @@ final class DashboardControllerUnitTest extends TestCase
         $failureReportRepository->method('countReceivedBetween')->willReturn(0);
         $failureReportRepository->method('countByDomain')->willReturn([]);
 
-        $metrics = new DashboardMetricsProvider($reportRepository, $domainRepository, $tlsReportRepository, $failureReportRepository);
+        $reportRepository->method('getTrafficByDomain')->willReturn([]);
+        $reportRepository->method('getFailingSources')->willReturn([]);
+        $reportRepository->method('getLatestPolicyByDomain')->willReturn([]);
+        $reportRepository->method('getFailedDeliveredCountByDate')->willReturn([]);
+        $domainRepository->method('findBy')->willReturn([]);
+        $intakeAddresses = PlatformSettingsTestFactory::intakeAddresses();
+
+        $metrics = new DashboardMetricsProvider(
+            $reportRepository,
+            $domainRepository,
+            $tlsReportRepository,
+            $failureReportRepository,
+            new WeeklyOverviewProvider(
+                $reportRepository,
+                $domainRepository,
+                $intakeAddresses,
+                new MockClock(),
+                $tlsReportRepository,
+                $failureReportRepository,
+                PlatformSettingsTestFactory::intakeStatus(),
+                PlatformSettingsTestFactory::releaseChecker(),
+            ),
+            PlatformSettingsTestFactory::intakeStatus(),
+            $intakeAddresses,
+            PlatformSettingsTestFactory::provider(),
+        );
 
         $cache = $this->createMock(CacheInterface::class);
         $cache

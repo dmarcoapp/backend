@@ -15,6 +15,7 @@ final readonly class WeeklyOverview
      * @param list<Finding>                                                             $findings               the most important first
      * @param list<array{domain: string, successfulSessions: int, failedSessions: int}> $tlsDomains             SMTP TLS sessions by policy domain, the most failed first
      * @param list<array{domain: null|string, count: int}>                              $failureReports         DMARC failure reports by domain, the most first
+     * @param list<string>                                                              $failingMailboxes       mailboxes DMARCo keeps failing to read, by name
      */
     public function __construct(
         public \DateTimeImmutable $periodStart,
@@ -32,7 +33,21 @@ final readonly class WeeklyOverview
         public string $reportAddress,
         public array $tlsDomains = [],
         public array $failureReports = [],
+        // SMTP TLS reports that began in the period.
+        public int $tlsReportCount = 0,
+        public array $failingMailboxes = [],
+        // A newer DMARCo release, when the update check found one.
+        public ?string $availableUpdate = null,
     ) {}
+
+    /**
+     * Whether a mailbox fails to be read, which explains missing reports
+     * better than a DNS record does.
+     */
+    public function hasFailingMailboxes(): bool
+    {
+        return [] !== $this->failingMailboxes;
+    }
 
     public function hasTlsReports(): bool
     {

@@ -16,11 +16,14 @@ use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
 use App\Repository\TLS\TlsReportRepository;
 use App\Service\Intake\IntakeAddresses;
+use App\Service\Intake\IntakeStatus;
+use App\Service\Release\ReleaseChecker;
 use Psr\Clock\ClockInterface;
 
 /**
  * Builds the weekly overview of the last full Monday-to-Sunday week, compared
- * with the week before it.
+ * with the week before it. The dashboard asks for the same overview of the
+ * period it shows.
  *
  * @psalm-type FailingSource = array{domain: string, sourceIp: string, orgName: ?string, orgCountry: ?string, dkimAuth: string, dkimDomain: string, spfAuth: string, spfDomain: string, messages: int, delivered: int, quarantined: int, rejected: int}
  * @psalm-type TrafficRow = array{domain: string, messages: int, passed: int, failedDelivered: int, blocked: int}
@@ -42,12 +45,28 @@ final readonly class WeeklyOverviewProvider
         private ClockInterface $clock,
         private TlsReportRepository $tlsReportRepository,
         private FailureReportRepository $failureReportRepository,
+        private IntakeStatus $intakeStatus,
+        private ReleaseChecker $releaseChecker,
     ) {}
 
     public function provide(): WeeklyOverview
     {
         [$week, $previousWeek] = self::lastFullWeeks($this->clock->now());
 
+        return $this->build($week, $previousWeek, $this->releaseChecker->availableUpdate());
+    }
+
+    /**
+     * The overview of any period of whole days, compared with the one before.
+     * It leaves out the update check, which may have to ask GitHub.
+     */
+    public function provideFor(\DatePeriod $period, \DatePeriod $previousPeriod): WeeklyOverview
+    {
+        return $this->build($period, $previousPeriod, null);
+    }
+
+    private function build(\DatePeriod $week, \DatePeriod $previousWeek, ?string $availableUpdate): WeeklyOverview
+    {
         // Reports are sent by whoever knows the report address, so a
         // domain name that is no hostname never makes it into the email.
         $trafficRows = self::onlyHostnames($this->reportRepository->getTrafficByDomain($week));
@@ -61,7 +80,7 @@ final readonly class WeeklyOverviewProvider
         $services = self::significantServices(self::collectServices($failingSources), $messagesByDomain);
 
         $knownDomains = $this->knownDomains();
-        $domains = $this->summarizeDomains($week, $trafficRows, $services, $knownDomains);
+        $domains = $this->summarizeDomains($week, $previousWeek, $trafficRows, $previousRows, $services, $knownDomains);
 
         $traffic = new TrafficTotals();
         foreach ($domains as $domain) {
@@ -97,6 +116,9 @@ final readonly class WeeklyOverviewProvider
             reportAddress: $this->intakeAddresses->primary() ?? '',
             tlsDomains: $this->tlsDomains($week),
             failureReports: $this->failureReports($week),
+            tlsReportCount: $this->tlsReportRepository->countBeganBetween(...self::bounds($week)),
+            failingMailboxes: $this->intakeStatus->failingMailboxes(),
+            availableUpdate: $availableUpdate,
         );
     }
 
@@ -165,14 +187,20 @@ final readonly class WeeklyOverviewProvider
 
     /**
      * @param list<TrafficRow>                          $trafficRows
+     * @param list<TrafficRow>                          $previousRows
      * @param array<array-key, array<array-key, Group>> $services
      * @param array<array-key, Domain>                  $knownDomains
      *
      * @return list<DomainSummary>
      */
-    private function summarizeDomains(\DatePeriod $week, array $trafficRows, array $services, array $knownDomains): array
+    private function summarizeDomains(\DatePeriod $week, \DatePeriod $previousWeek, array $trafficRows, array $previousRows, array $services, array $knownDomains): array
     {
         $policies = $this->reportRepository->getLatestPolicyByDomain($week);
+        $previousPolicies = $this->reportRepository->getLatestPolicyByDomain($previousWeek);
+        $previousTraffic = [];
+        foreach ($previousRows as $row) {
+            $previousTraffic[$row['domain']] = self::trafficFromRow($row);
+        }
         $firstReports = $this->reportRepository->getFirstReportDateByDomain();
         $weekStart = $week->getStartDate();
 
@@ -182,6 +210,7 @@ final readonly class WeeklyOverviewProvider
             $traffic = self::trafficFromRow($row);
             $known = $knownDomains[$name] ?? null;
             $policy = $policies[$name] ?? null;
+            $previousPolicy = $previousPolicies[$name] ?? null;
             $firstReport = $firstReports[$name] ?? null;
 
             // Failing mail delivered under an enforced policy was the
@@ -197,6 +226,10 @@ final readonly class WeeklyOverviewProvider
                 isNew: null !== $firstReport && $firstReport >= $weekStart,
                 needsAttention: (!$enforced && $traffic->failedDelivered > 0) || isset($services[$name]),
                 traffic: $traffic,
+                previousTraffic: $previousTraffic[$name] ?? null,
+                previousPolicy: $previousPolicy['policy'] ?? null,
+                previousPolicyPercent: $previousPolicy['percent'] ?? null,
+                previousSubdomainPolicy: $previousPolicy['subdomainPolicy'] ?? null,
             );
         }
 

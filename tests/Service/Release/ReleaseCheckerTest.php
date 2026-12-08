@@ -103,6 +103,17 @@ final class ReleaseCheckerTest extends TestCase
         self::assertNull($latest['dashboard']);
     }
 
+    public function testOffersOnlyANewerRelease(): void
+    {
+        self::assertSame('0.11', PlatformSettingsTestFactory::releaseChecker('0.11', '0.10')->availableUpdate());
+        self::assertSame('0.10.1', PlatformSettingsTestFactory::releaseChecker('0.10.1', '0.10')->availableUpdate());
+        self::assertNull(PlatformSettingsTestFactory::releaseChecker('0.10.0', '0.10')->availableUpdate());
+        self::assertNull(PlatformSettingsTestFactory::releaseChecker('0.9', '0.10')->availableUpdate());
+        self::assertNull(PlatformSettingsTestFactory::releaseChecker('0.11', 'dev')->availableUpdate());
+        // The update check is off.
+        self::assertNull(PlatformSettingsTestFactory::releaseChecker(null, '0.10')->availableUpdate());
+    }
+
     public function testAnUnreachableGitHubIsNoError(): void
     {
         $client = new MockHttpClient(static function (): MockResponse {

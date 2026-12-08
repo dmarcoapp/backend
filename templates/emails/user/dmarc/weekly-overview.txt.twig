@@ -46,6 +46,12 @@
     {%- endif -%}
 {% endmacro %}
 
+{# "the mailbox "Reports"", "the mailboxes "A" and "B"" #}
+{% macro mailboxes(names) %}{{ names|length == 1 ? 'the mailbox' : 'the mailboxes' }} {{ names|map(n => '"' ~ n ~ '"')|join(', ', ' and ') }}{% endmacro %}
+
+{# The domain's page, where DMARCo knows the domain. #}
+{% macro domain_link(domain) %}{{ domain.domainId ? frontend_url ~ '/domains/' ~ domain.domainId : '' }}{% endmacro %}
+
 {% macro kpi(label, value, change) %}{{ '%-25s%-10s%s'|format(label, value, change) }}{% endmacro %}
 
 {% block content %}
@@ -54,15 +60,22 @@ DMARCo weekly overview, {{ overview.periodLabel(true) }} (UTC)
 {% if not overview.hasReports %}
 NO REPORTS THIS WEEK
 
+{% if overview.hasFailingMailboxes %}
+No DMARC aggregate reports arrived for your domains this week, and DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, which is the likely reason. The Platform page says why:
+{{ frontend_url }}/platform?tab=intake
+{% else %}
 No DMARC aggregate reports arrived for your domains this week. If you
 expected some, check that each domain's DMARC record sends them here:
 
   rua=mailto:{{ overview.reportAddress }}
+{% endif %}
 {% else %}
 {% if attention|length == 1 %}
 {{ (attention|first).domain|upper }} NEEDS ATTENTION
 {% elseif attention|length > 1 %}
 {{ attention|length }} DOMAINS NEED ATTENTION
+{% elseif overview.hasFailingMailboxes %}
+{{ overview.failingMailboxes|length == 1 ? 'A MAILBOX CANNOT BE READ' : 'MAILBOXES CANNOT BE READ' }}
 {% else %}
 NO ISSUES THIS WEEK
 {% endif %}
@@ -88,6 +101,10 @@ NO ISSUES THIS WEEK
 {% if attention|length > 2 %}
 And {{ attention|length - 2 }} more {{ attention|length - 2 == 1 ? 'domain' : 'domains' }} below.
 {% endif %}
+{% endif %}
+{% if overview.hasFailingMailboxes %}
+
+DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, so some reports may be missing from this overview. The Platform page says why: {{ frontend_url }}/platform?tab=intake
 {% endif %}
 
 {% set change = overview.messagesChangePercent %}
@@ -116,7 +133,7 @@ And {{ attention|length - 2 }} more {{ attention|length - 2 == 1 ? 'domain' : 'd
 
 WHAT TO LOOK AT
 
-{% for finding in overview.findings|slice(0, 3) %}
+{% for finding in overview.findings %}
 {% set domain = finding.domain %}
 {% if finding.type.value == 'unaligned_service' %}
 {% set blocked = finding.quarantined + finding.rejected %}
@@ -130,23 +147,35 @@ WHAT TO LOOK AT
 {{ loop.index }}. Mail signed by {{ finding.signingDomain }} is not aligned with {{ domain.domain }}.
    {{ weekly.count(finding.messages, 'message', 'messages') }} from {{ weekly.sources(finding, true) }} carried a valid DKIM signature for {{ finding.signingDomain }}, not for {{ domain.domain }}. {{ outcome }}
    If you use this service, set up DKIM signing for {{ domain.domain }} in its settings{{ finding.delivered > 0 and not domain.isEnforced ? ' before you tighten the policy' : '' }}.
+{% if domain.domainId %}
+   {{ weekly.domain_link(domain) }}
+{% endif %}
 {% elseif finding.type.value == 'delivered_failures' %}
 {{ loop.index }}. Failing mail was still delivered as {{ domain.domain }}.
    {{ weekly.count(finding.delivered, 'message', 'messages') }} that failed DMARC reached receivers{{ weekly.why_delivered(domain) }}.
    {{ finding.delivered == 1 ? 'It' : 'They' }} came from {{ weekly.sources(finding, false) }}.{{ weekly.next_step(domain) }}
+{% if domain.domainId %}
+   {{ weekly.domain_link(domain) }}
+{% endif %}
 {% elseif finding.type.value == 'new_domain' %}
 {{ loop.index }}. {{ domain.domain }} started reporting.
    Its first reports arrived this week: {{ weekly.count(domain.traffic.messages, 'message', 'messages') }}, {{ weekly.percent(domain.traffic.passRate) }} passed DMARC{{ domain.policy ? ', policy p=' ~ domain.policy : '' }}.
+{% if domain.domainId %}
+   {{ weekly.domain_link(domain) }}
+{% endif %}
 {% else %}
 {{ loop.index }}. {{ domain.domain }} sent no reports.
+{% if overview.hasFailingMailboxes %}
+   The week before, reports covered {{ weekly.count(finding.messages, 'message', 'messages') }} from it. DMARCo cannot read {{ weekly.mailboxes(overview.failingMailboxes) }}, which may be why; if that mailbox works again and the reports still do not come, check that its DMARC record sends them to {{ overview.reportAddress }}.
+{% else %}
    The week before, reports covered {{ weekly.count(finding.messages, 'message', 'messages') }} from it. If it still sends mail, check that its DMARC record sends reports to {{ overview.reportAddress }}.
+{% endif %}
+{% if domain.domainId %}
+   {{ weekly.domain_link(domain) }}
+{% endif %}
 {% endif %}
 
 {% endfor %}
-{% if overview.findings|length > 3 %}
-{{ overview.findings|length - 3 }} more in the dashboard.
-
-{% endif %}
 {% else %}
 
 {% endif %}
@@ -154,7 +183,8 @@ WHAT TO LOOK AT
 YOUR DOMAINS
 
 {% for domain in overview.domains|slice(0, 10) %}
-  {{ domain.domain }}{{ domain.isNew ? ' (new)' : '' }}: {{ domain.policy ? 'p=' ~ domain.policy ~ (domain.coversPartOfMail ? ', pct=' ~ domain.policyPercent : '') ~ (domain.subdomainPolicy and domain.subdomainPolicy != domain.policy ? ', sp=' ~ domain.subdomainPolicy : '') : 'policy unknown' }}, {{ weekly.count(domain.traffic.messages, 'message', 'messages') }}, {{ weekly.percent(domain.traffic.passRate) }} passed{{ domain.needsAttention ? ', needs attention' : '' }}
+{% set points = domain.passRateChangePoints %}
+  {{ domain.domain }}{{ domain.isNew ? ' (new)' : '' }}: {{ domain.policyLabel ?? 'policy unknown' }}{{ domain.previousPolicyLabel ? ' (was ' ~ domain.previousPolicyLabel ~ ')' : '' }}, {{ weekly.count(domain.traffic.messages, 'message', 'messages') }}, {{ weekly.percent(domain.traffic.passRate) }} passed{{ points is not null and points|abs >= 0.05 ? ' (' ~ (points > 0 ? 'up ' : 'down ') ~ points|abs|number_format(1) ~ ' points)' : '' }}{{ domain.needsAttention ? ', needs attention' : '' }}
 {% endfor %}
 {% if overview.domains|length > 10 %}
   And {{ overview.domains|length - 10 }} more in the dashboard.
@@ -162,8 +192,13 @@ YOUR DOMAINS
 
 {% endif %}
 {% if overview.hasTlsReports or overview.failureReportCount > 0 %}
-TLS AND FAILURE REPORTS
+FAILURE AND TLS REPORTS
 
+{% if overview.failureReportCount > 0 %}
+{% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
+{{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{{ overview.failureReports|length > 5 ? ', and others' : '' }}.
+Failure reports: {{ frontend_url }}/failure-reports
+{% endif %}
 {% if overview.hasTlsReports %}
 {% set tls_total = overview.tlsSuccessfulSessions + overview.tlsFailedSessions %}
 {% set tls_failing = overview.tlsDomainsWithFailures %}
@@ -179,11 +214,10 @@ Mail servers that sent to your domains could not set up an encrypted connection 
 {% endif %}
 {% endif %}
 {% endif %}
-{% if overview.failureReportCount > 0 %}
-{% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
-{{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{{ overview.failureReports|length > 5 ? ', and others' : '' }}.
-Failure reports: {{ frontend_url }}/failure-reports
+
 {% endif %}
+{% if overview.availableUpdate %}
+DMARCo {{ overview.availableUpdate }} is out. How to upgrade: https://github.com/dmarcoapp/dmarcoapp#upgrading
 
 {% endif %}
 {% set focus = attention|length == 1 ? attention|first : null %}
@@ -204,8 +238,12 @@ Dashboard: {{ frontend_url }}/dashboard
 {% else %}
 {% set sources = '' %}
 {% endif %}
+{% set other_reports = [overview.failureReportCount > 0 ? weekly.count(overview.failureReportCount, 'failure report', 'failure reports') : null, overview.tlsReportCount > 0 ? weekly.count(overview.tlsReportCount, 'TLS report', 'TLS reports') : null]|filter(r => r is not null) %}
 {% if overview.hasReports %}
-Based on {{ weekly.count(overview.reportCount, 'aggregate report', 'aggregate reports') }}{{ sources }}, compared with {{ overview.previousPeriodLabel }}.
+Based on {{ weekly.count(overview.reportCount, 'aggregate report', 'aggregate reports') }}{{ sources }}, compared with {{ overview.previousPeriodLabel }}. Weeks run Monday to Sunday in UTC, the time zone reports use.
+{% endif %}
+{% if other_reports is not empty %}
+The week also brought {{ other_reports|join(' and ') }}.
 {% endif %}
 You get this every Tuesday because weekly overviews are sent to {{ recipient }}.
 Change notification settings: {{ frontend_url }}/platform?tab=notifications

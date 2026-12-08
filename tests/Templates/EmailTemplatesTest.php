@@ -44,6 +44,8 @@ final class EmailTemplatesTest extends ApiTestCase
         yield 'weekly overview with a blocked service and a quiet domain' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::blockedServiceAndQuietDomain(), 'recipient' => 'weekly@example.test'], ['50 messages failed DMARC and were still delivered, because its policy covers only 25% of mail.', 'Receivers quarantined them.', 'They came from 3 addresses, most of them from 203.0.113.7 (Hosting, Poland).', 'example.net sent no reports.', 'reports covered 500 messages from it', 'p=quarantine, pct=25']];
         yield 'notification' => ['notification/notification', ['notification' => new Notification(NotificationEvent::DOMAIN_INACTIVE, NotificationSeverity::WARNING, 'example.com is gone from DNS', 'Three checks found nothing.', [['label' => 'Domain', 'value' => 'example.com']], '/domains/example.com')], ['example.com is gone from DNS', 'Three checks found nothing.', 'Domain: example.com', 'https://example.test/domains/example.com', 'https://example.test/platform?tab=notifications']];
         yield 'account email without a name' => ['user/password-change', ['name' => null], ['Hi,']];
+        yield 'weekly overview with changes and a failing mailbox' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::changesAndAFailingMailbox(), 'recipient' => 'weekly@example.test'], ['A MAILBOX CANNOT BE READ', 'p=quarantine (was p=none)', 'up 5.0 points', 'DMARCo cannot read the mailbox "Reports", so some reports may be missing', 'DMARCo cannot read the mailbox "Reports", which may be why', 'https://example.test/domains/0192e0c4-0000-7000-8000-000000000003', 'DMARCo 0.11 is out.', 'https://github.com/dmarcoapp/dmarcoapp#upgrading', 'The week also brought 2 failure reports and 3 TLS reports.', 'Weeks run Monday to Sunday in UTC', 'https://example.test/platform?tab=intake']];
+        yield 'weekly overview without reports and with failing mailboxes' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::withoutReportsAndAFailingMailbox(), 'recipient' => 'weekly@example.test'], ['NO REPORTS THIS WEEK', 'cannot read the mailboxes "Reports" and "Backup", which is the likely reason', 'https://example.test/platform?tab=intake']];
         yield 'weekly overview without reports' => ['user/dmarc/weekly-overview', ['overview' => WeeklyOverviewFixture::withoutReports(), 'recipient' => 'weekly@example.test'], ['NO REPORTS THIS WEEK', 'rua=mailto:postbox-token@aggregate-reports.example.test']];
     }
 
@@ -141,6 +143,38 @@ final class EmailTemplatesTest extends ApiTestCase
         // did not come from it.
         $blocked = self::renderWeekly(WeeklyOverviewFixture::blockedServiceAndQuietDomain());
         self::assertStringNotContainsString('Some of them came from a sending service', $blocked);
+    }
+
+    public function testWeeklyOverviewHtmlShowsChangesAndIntakeTrouble(): void
+    {
+        $email = new TemplatedEmail()
+            ->to('alex@example.test')
+            ->subject('Test subject')
+            ->htmlTemplate('emails/user/dmarc/weekly-overview.html.twig')
+            ->textTemplate('emails/user/dmarc/weekly-overview.txt.twig')
+            ->context(['overview' => WeeklyOverviewFixture::changesAndAFailingMailbox(), 'recipient' => 'weekly@example.test'])
+        ;
+
+        self::render($email);
+
+        $html = (string) $email->getHtmlBody();
+        self::assertStringContainsString('p=quarantine (was p=none)', $html);
+        self::assertStringContainsString('▲ 5.0 pts', $html);
+        self::assertStringContainsString('the mailbox &quot;Reports&quot;, so some reports may be missing', $html);
+        self::assertStringContainsString('href="https://example.test/domains/0192e0c4-0000-7000-8000-000000000003"', $html);
+        self::assertStringContainsString('DMARCo 0.11 is out.', $html);
+        self::assertStringContainsString('The week also brought 2 failure reports and 3 TLS reports.', $html);
+    }
+
+    public function testWeeklyOverviewListsEveryThingToLookAt(): void
+    {
+        // The dashboard does not repeat them, so the email cannot point there.
+        $text = self::renderWeekly(WeeklyOverviewFixture::manyDomainsNeedingAttention(12));
+
+        self::assertStringContainsString('12. Failing mail was still delivered as d12.example.', $text);
+        self::assertStringContainsString('They came from 203.0.113.12.', $text);
+        self::assertStringContainsString('And 2 more in the dashboard.', $text, 'The domains beyond ten are on the dashboard.');
+        self::assertSame(1, substr_count($text, 'more in the dashboard'));
     }
 
     public function testWeeklyOverviewEscapesNamesFromWhois(): void

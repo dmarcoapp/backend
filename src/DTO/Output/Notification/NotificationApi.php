@@ -33,18 +33,6 @@ final class NotificationApi
      * @var list<array{channelId: string, channel: string, type: string, status: string, at: string, error: ?string}>
      */
     public array $deliveries = [];
-
-    /**
-     * True for an account security notification nobody has confirmed yet.
-     */
-    public bool $needsAcknowledgment = false;
-
-    /**
-     * Whether this sign-in may confirm it: only one older than the sign-in
-     * that raised it can, so a stolen password cannot clear its own trace.
-     */
-    public bool $confirmableHere = true;
     public ?\DateTimeImmutable $createdAt = null;
     public ?\DateTimeImmutable $seenAt = null;
-    public ?\DateTimeImmutable $acknowledgedAt = null;
 }
