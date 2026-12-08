@@ -7,6 +7,7 @@ namespace App\Service\Intake;
 use App\Entity\Email\Email;
 use App\Message\Email\ProcessEmail;
 use App\Repository\Email\EmailRepository;
+use App\Service\DMARC\ReportXmlEncoding;
 use App\Service\User\BlocklistMatcher;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -62,7 +63,7 @@ final readonly class ReportIngestor
             ->setMessageId($messageId)
             ->setAttachmentFilename(self::xmlFilename($report->filename))
             ->setAttachmentContentType('application/xml')
-            ->setAttachmentContent($report->xml)
+            ->setAttachmentContent(ReportXmlEncoding::toUtf8($report->xml))
             ->setSource($report->source)
             ->setMailbox($report->mailbox, $report->imapUid)
             ->setApiKey($report->apiKey)

@@ -58,6 +58,26 @@ final class ReportIngestorTest extends TestCase
         self::assertEqualsWithDelta(time(), $saved->getCreatedAt()?->getTimestamp(), 5);
     }
 
+    public function testStoresTheReportAsUtf8(): void
+    {
+        $saved = null;
+        $emails = $this->createMock(EmailRepository::class);
+        $emails->method('findOneBy')->willReturn(null);
+        $emails->expects(self::once())->method('save')->willReturnCallback(static function (Email $email) use (&$saved): void {
+            new \ReflectionProperty(Email::class, 'id')->setValue($email, Uuid::v7());
+            $saved = $email;
+        });
+
+        $bus = $this->createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
+
+        // The database would refuse the byte that is not UTF-8.
+        $this->ingestor($emails, $bus)->ingest($this->report(xml: "<feedback><email>a\x91b</email></feedback>"));
+
+        self::assertInstanceOf(Email::class, $saved);
+        self::assertSame('<feedback><email>a?b</email></feedback>', $saved->getAttachmentContent());
+    }
+
     public function testRecognizesAReportAlreadyReceived(): void
     {
         $emails = $this->createMock(EmailRepository::class);
@@ -109,7 +129,7 @@ final class ReportIngestorTest extends TestCase
         return new ReportIngestor($emails, new BlocklistMatcher($blocklist), $bus ?? $this->createStub(MessageBusInterface::class), new NullLogger());
     }
 
-    private function report(string $from = 'noreply@example.net', string $filename = 'report.xml'): IncomingReport
+    private function report(string $from = 'noreply@example.net', string $filename = 'report.xml', string $xml = '<feedback/>'): IncomingReport
     {
         return new IncomingReport(
             source: ReportSource::MAILBOX,
@@ -117,7 +137,7 @@ final class ReportIngestorTest extends TestCase
             fromAddress: $from,
             toAddress: 'reports@example.com',
             filename: $filename,
-            xml: '<feedback/>',
+            xml: $xml,
         );
     }
 }
