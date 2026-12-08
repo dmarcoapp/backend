@@ -30,6 +30,7 @@ final readonly class SourceHostnameLookup
     public function __construct(
         private CacheInterface $ipLookupCachePool,
         ?\Closure $query = null,
+        private DnsTimeBudget $budget = new DnsTimeBudget(),
     ) {
         // dns_get_record() warns as well as returning false when the lookup fails.
         $this->query = $query ?? static fn (string $name, int $type): array|false => @dns_get_record($name, $type);
@@ -48,7 +49,7 @@ final readonly class SourceHostnameLookup
         return $this->ipLookupCachePool->get('source_hostname_'.bin2hex($packed), function (ItemInterface $item, bool &$save) use ($packed): array {
             $item->expiresAfter(self::CACHE_TTL);
 
-            $answer = ($this->query)(self::reverseName($packed), DNS_PTR);
+            $answer = $this->ask(self::reverseName($packed), DNS_PTR);
             if (false === $answer) {
                 // The resolver could not answer now; the next report asks again.
                 $save = false;
@@ -87,7 +88,7 @@ final readonly class SourceHostnameLookup
     private function resolvesTo(string $name, string $packed): ?bool
     {
         $ipv4 = 4 === strlen($packed);
-        $answer = ($this->query)($name, $ipv4 ? DNS_A : DNS_AAAA);
+        $answer = $this->ask($name, $ipv4 ? DNS_A : DNS_AAAA);
         if (false === $answer) {
             return null;
         }
@@ -100,6 +101,16 @@ final readonly class SourceHostnameLookup
         }
 
         return false;
+    }
+
+    /**
+     * Asks DNS, unless the time for it is spent, which counts as no answer.
+     *
+     * @return array<array-key, mixed>|false
+     */
+    private function ask(string $name, int $type): array|false
+    {
+        return $this->budget->exhausted() ? false : ($this->query)($name, $type);
     }
 
     /**

@@ -19,6 +19,7 @@ use App\Message\DMARC\ProcessReport;
 use App\Repository\DMARC\ReportRepository;
 use App\Service\DMARC\ReportXMLException;
 use App\Service\DMARC\ReportXMLProcessor;
+use App\Service\IpLookup\DnsTimeBudget;
 use App\Service\IpLookup\IpLookupInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -28,15 +29,30 @@ use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 #[AsMessageHandler]
 final readonly class ProcessReportHandler
 {
+    /** How long reverse DNS may take for the new sources of one report. */
+    private const float DNS_SECONDS_PER_REPORT = 60.0;
+
     public function __construct(
         private ReportRepository $reportRepository,
         private EntityManagerInterface $entityManager,
         private ReportXMLProcessor $reportXMLProcessor,
         private IpLookupInterface $ipLookup,
         private LoggerInterface $logger,
+        private DnsTimeBudget $dnsTimeBudget = new DnsTimeBudget(),
     ) {}
 
     public function __invoke(ProcessReport $message): void
+    {
+        $this->dnsTimeBudget->start(self::DNS_SECONDS_PER_REPORT);
+
+        try {
+            $this->process($message);
+        } finally {
+            $this->dnsTimeBudget->reset();
+        }
+    }
+
+    private function process(ProcessReport $message): void
     {
         $report = $this->reportRepository->find($message->reportId);
 

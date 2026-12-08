@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Service\IpLookup;
 
+use App\Service\IpLookup\DnsTimeBudget;
 use App\Service\IpLookup\SendingServices;
 use App\Service\IpLookup\SourceHostnameLookup;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -15,6 +16,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
  */
 #[CoversClass(SourceHostnameLookup::class)]
 #[CoversClass(SendingServices::class)]
+#[CoversClass(DnsTimeBudget::class)]
 final class SourceHostnameLookupTest extends TestCase
 {
     /** @var list<array{string, int}> */
@@ -90,6 +92,30 @@ final class SourceHostnameLookupTest extends TestCase
         self::assertSame('mx.example.net', $lookup->lookup('192.0.2.1')['hostname']);
         self::assertSame('mx.example.net', $lookup->lookup('192.0.2.1')['hostname']);
         self::assertCount(3, $this->asked);
+    }
+
+    public function testStopsAskingOnceTheTimeForDnsIsSpent(): void
+    {
+        $now = 0.0;
+        $budget = new DnsTimeBudget(static function () use (&$now): float {
+            return $now;
+        });
+        $lookup = new SourceHostnameLookup(new ArrayAdapter(), function (string $name, int $type) use (&$now): array {
+            $this->asked[] = [$name, $type];
+            $now += 4.0;
+
+            return DNS_PTR === $type ? [['target' => 'mx.example.net']] : [['ip' => '192.0.2.1']];
+        }, $budget);
+
+        $budget->start(5.0);
+        self::assertSame('mx.example.net', $lookup->lookup('192.0.2.1')['hostname']);
+        self::assertNull($lookup->lookup('192.0.2.2')['hostname']);
+        self::assertCount(2, $this->asked);
+
+        // An address left without a name is asked for again next time.
+        $budget->reset();
+        self::assertSame('mx.example.net', $lookup->lookup('192.0.2.2')['hostname']);
+        self::assertCount(4, $this->asked);
     }
 
     public function testIgnoresANameThatIsNotAHostname(): void
