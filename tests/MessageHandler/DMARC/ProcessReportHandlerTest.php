@@ -377,6 +377,32 @@ XML));
         self::assertSame('example.com', $records[0]->getSpfDomain());
     }
 
+    public function testInvokeCutsManyDkimSignaturesToTheirColumns(): void
+    {
+        $signatures = '';
+        for ($i = 1; $i <= 12; ++$i) {
+            $signatures .= sprintf(
+                "<dkim><domain>signer-number-%02d.mailing-list.example.org</domain><selector>selector-%02d-2026</selector><result>pass</result></dkim>\n",
+                $i,
+                $i,
+            );
+        }
+        $report = $this->createReportWithXml($this->rfc9990Xml($signatures));
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $this->entityManager->refresh($report);
+        self::assertTrue($report->isProcessed());
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+
+        self::assertCount(1, $records);
+        self::assertSame(255, mb_strlen((string) $records[0]->getDkimDomain()));
+        self::assertStringStartsWith('signer-number-01.mailing-list.example.org/', (string) $records[0]->getDkimDomain());
+        self::assertLessThanOrEqual(255, mb_strlen((string) $records[0]->getDkimSelector()));
+        self::assertLessThanOrEqual(255, mb_strlen((string) $records[0]->getDkimAuth()));
+    }
+
     public function testInvokeCountsComplianceByMessagesAndAlignmentNotDisposition(): void
     {
         $record = static fn (string $ip, int $count, string $dkim, string $spf): string => <<<XML

@@ -141,21 +141,23 @@ final readonly class ProcessReportHandler
                 ->setDisposition($this->disposition($policyEvaluatedDTO->getDisposition()))
                 ->setDkimAlign(DKIMAlign::tryFrom($policyEvaluatedDTO->getDkim()) ?? DKIMAlign::UNKNOWN)
                 ->setSpfAlign(SPFAlign::tryFrom($policyEvaluatedDTO->getSpf()) ?? SPFAlign::UNKNOWN)
-                ->setDkimAuth( // TODO: DKIMResult enum or object ??
+                // A message can carry many DKIM signatures and SPF results;
+                // joined, they are cut to fit their 255-character columns.
+                ->setDkimAuth(self::column(
                     implode('/', array_map(fn (Dkim $dkim) => $dkim->getResult(), $dkimAuthResultDTO))
-                )
-                ->setDkimDomain(
+                ))
+                ->setDkimDomain(self::column(
                     implode('/', array_map(fn (Dkim $dkim) => $dkim->getDomain(), $dkimAuthResultDTO))
-                )
-                ->setDkimSelector(
+                ))
+                ->setDkimSelector(self::column(
                     implode('/', array_map(fn (Dkim $dkim) => $dkim->getSelector(), $dkimAuthResultDTO))
-                )
+                ))
                 ->setSpfAuth(
                     SPFResult::tryFrom(($spfAuthResultDTO[0] ?? null)?->getResult() ?? 'unknown') ?? SPFResult::UNKNOWN
                 )
-                ->setSpfDomain(
+                ->setSpfDomain(self::column(
                     implode('/', array_map(fn (Spf $spf) => $spf->getDomain(), $spfAuthResultDTO))
-                )
+                ))
                 ->setHeaderFrom(self::column($feedbackRecordDTO->getIdentifiers()->getHeaderFrom()))
                 ->setEnvelopeFrom(self::column($feedbackRecordDTO->getIdentifiers()->getEnvelopeFrom()))
                 ->setOverrideReasons(array_map(
