@@ -377,6 +377,35 @@ XML));
         self::assertSame('example.com', $records[0]->getSpfDomain());
     }
 
+    public function testInvokeTakesTheEnvelopeSendersSpfResultWhateverTheOrder(): void
+    {
+        $report = $this->createReportWithXml($this->rfc9990Xml(<<<'XML'
+<dkim>
+  <domain>example.com</domain>
+  <selector>selector</selector>
+  <result>pass</result>
+</dkim>
+<spf>
+  <domain>mx.example.net</domain>
+  <scope>helo</scope>
+  <result>pass</result>
+</spf>
+<spf>
+  <domain>bounces.example.com</domain>
+  <scope>mfrom</scope>
+  <result>softfail</result>
+</spf>
+XML));
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+
+        self::assertCount(1, $records);
+        self::assertSame(SPFResult::SOFTFAIL, $records[0]->getSpfAuth());
+        self::assertSame('mx.example.net/bounces.example.com', $records[0]->getSpfDomain());
+    }
+
     public function testInvokeCutsManyDkimSignaturesToTheirColumns(): void
     {
         $signatures = '';

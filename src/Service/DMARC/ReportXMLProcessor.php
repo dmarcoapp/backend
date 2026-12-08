@@ -307,6 +307,7 @@ final readonly class ReportXMLProcessor
                 $spf[] = new Spf(
                     domain: $domain,
                     result: $this->spfResult($this->word($element, 'result')),
+                    scope: $this->word($element, 'scope'),
                 );
             }
         }

@@ -153,7 +153,7 @@ final readonly class ProcessReportHandler
                     implode('/', array_map(fn (Dkim $dkim) => $dkim->getSelector(), $dkimAuthResultDTO))
                 ))
                 ->setSpfAuth(
-                    SPFResult::tryFrom(($spfAuthResultDTO[0] ?? null)?->getResult() ?? 'unknown') ?? SPFResult::UNKNOWN
+                    SPFResult::tryFrom(self::envelopeSpf($spfAuthResultDTO)?->getResult() ?? 'unknown') ?? SPFResult::UNKNOWN
                 )
                 ->setSpfDomain(self::column(
                     implode('/', array_map(fn (Spf $spf) => $spf->getDomain(), $spfAuthResultDTO))
@@ -226,6 +226,25 @@ final readonly class ProcessReportHandler
     private static function column(?string $value): ?string
     {
         return null === $value ? null : mb_substr($value, 0, 255);
+    }
+
+    /**
+     * The SPF result DMARC goes by: the one for the envelope sender
+     * ("mfrom"). An RFC 9990 report can also give the HELO identity's result,
+     * in either order. A result without a scope, as in RFC 7489 reports,
+     * counts as the envelope sender's; a HELO result alone is taken as it is.
+     *
+     * @param array<Spf> $results
+     */
+    private static function envelopeSpf(array $results): ?Spf
+    {
+        foreach ($results as $result) {
+            if (null === $result->getScope() || 'mfrom' === $result->getScope()) {
+                return $result;
+            }
+        }
+
+        return $results[0] ?? null;
     }
 
     /**
