@@ -9,6 +9,7 @@ final readonly class Identifiers
     public function __construct(
         private string $header_from,
         private ?string $envelope_from = null,
+        private ?string $envelope_to = null,
     ) {}
 
     public function getHeaderFrom(): string
@@ -19,5 +20,13 @@ final readonly class Identifiers
     public function getEnvelopeFrom(): ?string
     {
         return $this->envelope_from;
+    }
+
+    /**
+     * The domain the message was sent to.
+     */
+    public function getEnvelopeTo(): ?string
+    {
+        return $this->envelope_to;
     }
 }

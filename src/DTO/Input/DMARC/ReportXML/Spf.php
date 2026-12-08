@@ -10,6 +10,7 @@ final readonly class Spf
         private string $domain,
         private string $result,
         private ?string $scope = null,
+        private ?string $humanResult = null,
     ) {}
 
     public function getDomain(): string
@@ -29,5 +30,13 @@ final readonly class Spf
     public function getScope(): ?string
     {
         return $this->scope;
+    }
+
+    /**
+     * The reporter's own words on the result, if it gave any.
+     */
+    public function getHumanResult(): ?string
+    {
+        return $this->humanResult;
     }
 }

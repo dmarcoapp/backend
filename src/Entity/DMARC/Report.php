@@ -77,6 +77,38 @@ class Report implements EntityInterface, FilterableInterface, SortableInterface
     private ?DispositionType $npPolicy = null;
 
     /**
+     * RFC 9990: "y" when the published policy was in test mode (t=y).
+     */
+    #[ORM\Column(length: 16, nullable: true)]
+    private ?string $testingPolicy = null;
+
+    /**
+     * RFC 9990: how the receiver found the policy, "psl" or "treewalk".
+     */
+    #[ORM\Column(length: 16, nullable: true)]
+    private ?string $discoveryMethod = null;
+
+    /**
+     * The failure reporting options the domain published (fo=).
+     */
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $foPolicy = null;
+
+    /**
+     * RFC 9990: the software that wrote the report.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $generator = null;
+
+    /**
+     * What the reporter says went wrong while it made the report.
+     *
+     * @var null|list<string>
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $reportErrors = null;
+
+    /**
      * @var Collection<int, ReportRecord>
      */
     #[ORM\OneToMany(targetEntity: ReportRecord::class, mappedBy: 'report', orphanRemoval: true)]
@@ -328,6 +360,68 @@ class Report implements EntityInterface, FilterableInterface, SortableInterface
     public function setNpPolicy(?DispositionType $npPolicy): static
     {
         $this->npPolicy = $npPolicy;
+
+        return $this;
+    }
+
+    public function getTestingPolicy(): ?string
+    {
+        return $this->testingPolicy;
+    }
+
+    public function setTestingPolicy(?string $testingPolicy): static
+    {
+        $this->testingPolicy = $testingPolicy;
+
+        return $this;
+    }
+
+    public function getDiscoveryMethod(): ?string
+    {
+        return $this->discoveryMethod;
+    }
+
+    public function setDiscoveryMethod(?string $discoveryMethod): static
+    {
+        $this->discoveryMethod = $discoveryMethod;
+
+        return $this;
+    }
+
+    public function getFoPolicy(): ?string
+    {
+        return $this->foPolicy;
+    }
+
+    public function setFoPolicy(?string $foPolicy): static
+    {
+        $this->foPolicy = $foPolicy;
+
+        return $this;
+    }
+
+    public function getGenerator(): ?string
+    {
+        return $this->generator;
+    }
+
+    public function setGenerator(?string $generator): static
+    {
+        $this->generator = $generator;
+
+        return $this;
+    }
+
+    /** @return null|list<string> */
+    public function getReportErrors(): ?array
+    {
+        return $this->reportErrors;
+    }
+
+    /** @param null|list<string> $reportErrors */
+    public function setReportErrors(?array $reportErrors): static
+    {
+        $this->reportErrors = $reportErrors;
 
         return $this;
     }

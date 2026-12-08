@@ -28,6 +28,12 @@ final class ReportRecordApi
     public ?string $headerFrom = null;
     public ?string $envelopeFrom = null;
 
+    /** The domain the messages were sent to. */
+    public ?string $envelopeTo = null;
+
+    /** @var AuthHumanResultApi[] */
+    public array $humanResults = [];
+
     /** @var PolicyOverrideReasonApi[] */
     public array $overrideReasons = [];
 

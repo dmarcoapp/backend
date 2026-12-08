@@ -32,6 +32,9 @@ final readonly class ProcessReportHandler
     /** How long reverse DNS may take for the new sources of one report. */
     private const float DNS_SECONDS_PER_REPORT = 60.0;
 
+    /** RFC 9990 allows one <error>; older reports may list more. */
+    private const int MAX_REPORT_ERRORS = 20;
+
     public function __construct(
         private ReportRepository $reportRepository,
         private EntityManagerInterface $entityManager,
@@ -120,6 +123,14 @@ final readonly class ProcessReportHandler
             ->setPctPolicy($policyPublishedDTO->getPct())
             ->setRecovered($feedbackDTO->isRecovered())
             ->setNpPolicy(!empty($policyPublishedDTO->getNp()) ? DispositionType::tryFrom($policyPublishedDTO->getNp()) : null)
+            ->setTestingPolicy(self::column($policyPublishedDTO->getTesting(), 16))
+            ->setDiscoveryMethod(self::column($policyPublishedDTO->getDiscoveryMethod(), 16))
+            ->setFoPolicy(self::column($policyPublishedDTO->getFo(), 32))
+            ->setGenerator(self::column($reportMetadataDTO->getGenerator()))
+            ->setReportErrors(array_map(
+                static fn (string $error): string => mb_substr($error, 0, 1000),
+                array_slice($reportMetadataDTO->getErrors(), 0, self::MAX_REPORT_ERRORS),
+            ) ?: null)
         ;
 
         $sumCount = 0;
@@ -162,6 +173,8 @@ final readonly class ProcessReportHandler
                 ->setEnvelopeFrom(self::column(
                     $feedbackRecordDTO->getIdentifiers()->getEnvelopeFrom() ?? self::envelopeSenderDomain($spfAuthResultDTO)
                 ))
+                ->setEnvelopeTo(self::column($feedbackRecordDTO->getIdentifiers()->getEnvelopeTo()))
+                ->setHumanResults(self::humanResults($dkimAuthResultDTO, $spfAuthResultDTO))
                 ->setOverrideReasons(array_map(
                     static fn (PolicyOverrideReason $reason): array => ['type' => $reason->getType(), 'comment' => $reason->getComment()],
                     $policyEvaluatedDTO->getReasons(),
@@ -225,9 +238,9 @@ final readonly class ProcessReportHandler
     /**
      * What a reporter wrote, cut to fit a 255-character column.
      */
-    private static function column(?string $value): ?string
+    private static function column(?string $value, int $length = 255): ?string
     {
-        return null === $value ? null : mb_substr($value, 0, 255);
+        return null === $value ? null : mb_substr($value, 0, $length);
     }
 
     /**
@@ -245,6 +258,28 @@ final readonly class ProcessReportHandler
         }
 
         return strtolower($result->getDomain());
+    }
+
+    /**
+     * The reporter's own words on each DKIM and SPF result, or null when it
+     * gave none.
+     *
+     * @param array<Dkim> $dkim
+     * @param array<Spf>  $spf
+     *
+     * @return null|list<array{method: string, domain: string, text: string}>
+     */
+    private static function humanResults(array $dkim, array $spf): ?array
+    {
+        $results = [];
+        foreach ([...array_map(static fn (Dkim $result): array => ['dkim', $result->getDomain(), $result->getHumanResult()], $dkim),
+            ...array_map(static fn (Spf $result): array => ['spf', $result->getDomain(), $result->getHumanResult()], $spf)] as [$method, $domain, $text]) {
+            if (null !== $text) {
+                $results[] = ['method' => $method, 'domain' => mb_substr($domain, 0, 255), 'text' => mb_substr($text, 0, 1000)];
+            }
+        }
+
+        return [] === $results ? null : $results;
     }
 
     /**

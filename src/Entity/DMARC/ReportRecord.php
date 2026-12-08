@@ -74,6 +74,20 @@ class ReportRecord implements EntityInterface, FilterableInterface, SortableInte
     private ?string $envelopeFrom = null;
 
     /**
+     * The domain the messages were sent to.
+     */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $envelopeTo = null;
+
+    /**
+     * The reporter's own words on DKIM and SPF results, where it gave any.
+     *
+     * @var null|list<array{method: string, domain: string, text: string}>
+     */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $humanResults = null;
+
+    /**
      * Why the receiver did not apply the policy as published.
      *
      * @var null|list<array{type: string, comment: ?string}>
@@ -263,6 +277,32 @@ class ReportRecord implements EntityInterface, FilterableInterface, SortableInte
     public function setEnvelopeFrom(?string $envelopeFrom): static
     {
         $this->envelopeFrom = $envelopeFrom;
+
+        return $this;
+    }
+
+    public function getEnvelopeTo(): ?string
+    {
+        return $this->envelopeTo;
+    }
+
+    public function setEnvelopeTo(?string $envelopeTo): static
+    {
+        $this->envelopeTo = $envelopeTo;
+
+        return $this;
+    }
+
+    /** @return null|list<array{method: string, domain: string, text: string}> */
+    public function getHumanResults(): ?array
+    {
+        return $this->humanResults;
+    }
+
+    /** @param null|list<array{method: string, domain: string, text: string}> $humanResults */
+    public function setHumanResults(?array $humanResults): static
+    {
+        $this->humanResults = $humanResults;
 
         return $this;
     }

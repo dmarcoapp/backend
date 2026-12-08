@@ -409,6 +409,30 @@ XML));
         self::assertNull($processor->deserialize($this->validXml())->getRecord()[0]->getIdentifiers()->getEnvelopeFrom());
     }
 
+    public function testReadsTheRfc9990FieldsAndTheEnvelopeRecipient(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(
+            ['<discovery_method>treewalk</discovery_method>', '<envelope_from>example.com</envelope_from>', '</generator>'],
+            ['<discovery_method>treewalk</discovery_method><fo>1:d</fo>', '<envelope_to>Receiver.Example</envelope_to><envelope_from>example.com</envelope_from>', '</generator><error>Some records were dropped</error><error> </error>'],
+            $this->rfc9990Xml(),
+        );
+
+        $feedback = $processor->deserialize($xml);
+        $policy = $feedback->getPolicyPublished();
+        self::assertSame('n', $policy->getTesting());
+        self::assertSame('treewalk', $policy->getDiscoveryMethod());
+        self::assertSame('1:d', $policy->getFo());
+        self::assertSame('Example DMARC Aggregate Reporter v1.2', $feedback->getReportMetadata()->getGenerator());
+        self::assertSame(['Some records were dropped'], $feedback->getReportMetadata()->getErrors());
+
+        $record = $feedback->getRecord()[0];
+        self::assertSame('receiver.example', $record->getIdentifiers()->getEnvelopeTo());
+        self::assertSame('signature verified', $record->getAuthResults()->getDkim()[0]->getHumanResult());
+        self::assertSame('no matching mechanism', $record->getAuthResults()->getSpf()[0]->getHumanResult());
+        self::assertSame('mfrom', $record->getAuthResults()->getSpf()[0]->getScope());
+    }
+
     /**
      * @return iterable<string, array{int, int}>
      */

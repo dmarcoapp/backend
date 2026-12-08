@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mapper\DMARC;
 
+use App\DTO\Output\DMARC\AuthHumanResultApi;
 use App\DTO\Output\DMARC\IpInfoApi;
 use App\DTO\Output\DMARC\PolicyOverrideReasonApi;
 use App\DTO\Output\DMARC\ReportRecordApi;
@@ -58,6 +59,11 @@ final readonly class ReportRecordEntityToApiMapper implements MapperInterface
         $dto->spfDomain = $entity->getSpfDomain();
         $dto->headerFrom = $entity->getHeaderFrom();
         $dto->envelopeFrom = $entity->getEnvelopeFrom();
+        $dto->envelopeTo = $entity->getEnvelopeTo();
+        $dto->humanResults = array_map(
+            static fn (array $result): AuthHumanResultApi => new AuthHumanResultApi($result['method'], $result['domain'], $result['text']),
+            $entity->getHumanResults() ?? [],
+        );
         $dto->overrideReasons = array_map(
             static fn (array $reason): PolicyOverrideReasonApi => new PolicyOverrideReasonApi($reason['type'], $reason['comment']),
             $entity->getOverrideReasons() ?? [],

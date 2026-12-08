@@ -247,6 +247,11 @@ final readonly class ReportXMLProcessor
             report_id: $this->text($metadata, 'report_id')
                 ?? throw new ReportXMLException('The report has no <report_id>.'),
             date_range: new DateRange(begin: $begin, end: $end),
+            generator: $this->text($metadata, 'generator'),
+            errors: array_values(array_filter(array_map(
+                static fn (\DOMElement $element): string => trim($element->textContent),
+                $this->children($metadata, 'error'),
+            ), static fn (string $error): bool => '' !== $error)),
         );
     }
 
@@ -286,6 +291,9 @@ final readonly class ReportXMLProcessor
             sp: $this->word($policy, 'sp'),
             pct: $this->integer($this->text($policy, 'pct')),
             np: $this->word($policy, 'np'),
+            testing: $this->word($policy, 'testing'),
+            discovery_method: $this->word($policy, 'discovery_method'),
+            fo: $this->text($policy, 'fo'),
         );
     }
 
@@ -328,6 +336,7 @@ final readonly class ReportXMLProcessor
                     domain: $domain,
                     result: $this->word($element, 'result') ?? 'none',
                     selector: $this->text($element, 'selector'),
+                    humanResult: $this->text($element, 'human_result'),
                 );
             }
         }
@@ -339,6 +348,7 @@ final readonly class ReportXMLProcessor
                     domain: $domain,
                     result: $this->spfResult($this->word($element, 'result')),
                     scope: $this->word($element, 'scope'),
+                    humanResult: $this->text($element, 'human_result'),
                 );
             }
         }
@@ -348,6 +358,7 @@ final readonly class ReportXMLProcessor
             identifiers: new Identifiers(
                 header_from: $this->word($identifiers, 'header_from') ?? $policyDomain,
                 envelope_from: $this->word($identifiers, 'envelope_from'),
+                envelope_to: $this->word($identifiers, 'envelope_to'),
             ),
             auth_results: new AuthResults(dkim: $dkim, spf: $spf),
         );

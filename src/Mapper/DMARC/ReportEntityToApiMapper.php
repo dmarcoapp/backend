@@ -63,6 +63,11 @@ final readonly class ReportEntityToApiMapper implements MapperInterface
         $dto->spPolicy = $entity->getSpPolicy();
         $dto->pctPolicy = $entity->getPctPolicy();
         $dto->npPolicy = $entity->getNpPolicy();
+        $dto->testingPolicy = $entity->getTestingPolicy();
+        $dto->discoveryMethod = $entity->getDiscoveryMethod();
+        $dto->foPolicy = $entity->getFoPolicy();
+        $dto->generator = $entity->getGenerator();
+        $dto->reportErrors = $entity->getReportErrors() ?? [];
         $dto->sumCount = $entity->getSumCount();
         $dto->dmarcCompliance = $entity->getDmarcCompliance();
         $dto->spfCompliance = $entity->getSpfCompliance();

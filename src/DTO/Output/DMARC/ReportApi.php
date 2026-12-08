@@ -33,6 +33,23 @@ final class ReportApi
     public ?DispositionType $spPolicy;
     public ?int $pctPolicy;
     public ?DispositionType $npPolicy;
+
+    /** RFC 9990: "y" when the published policy was in test mode (t=y). */
+    public ?string $testingPolicy = null;
+
+    /** RFC 9990: how the receiver found the policy, "psl" or "treewalk". */
+    public ?string $discoveryMethod = null;
+    public ?string $foPolicy = null;
+
+    /** RFC 9990: the software that wrote the report. */
+    public ?string $generator = null;
+
+    /**
+     * What the reporter says went wrong while it made the report.
+     *
+     * @var list<string>
+     */
+    public array $reportErrors = [];
     public ?int $sumCount;
     public ?float $dmarcCompliance;
     public ?float $spfCompliance;

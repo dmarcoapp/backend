@@ -14,6 +14,9 @@ final readonly class PolicyPublished
         private ?string $sp,
         private ?int $pct,
         private ?string $np,
+        private ?string $testing = null,
+        private ?string $discovery_method = null,
+        private ?string $fo = null,
     ) {}
 
     public function getDomain(): string
@@ -49,5 +52,29 @@ final readonly class PolicyPublished
     public function getNp(): ?string
     {
         return $this->np;
+    }
+
+    /**
+     * RFC 9990: "y" when the domain's policy is in test mode (t=y), "n" when not.
+     */
+    public function getTesting(): ?string
+    {
+        return $this->testing;
+    }
+
+    /**
+     * RFC 9990: how the receiver found the policy, "psl" or "treewalk".
+     */
+    public function getDiscoveryMethod(): ?string
+    {
+        return $this->discovery_method;
+    }
+
+    /**
+     * The failure reporting options the domain published (fo=).
+     */
+    public function getFo(): ?string
+    {
+        return $this->fo;
     }
 }

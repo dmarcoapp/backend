@@ -10,6 +10,7 @@ final readonly class Dkim
         private string $domain,
         private string $result,
         private ?string $selector,
+        private ?string $humanResult = null,
     ) {}
 
     public function getDomain(): string
@@ -25,5 +26,13 @@ final readonly class Dkim
     public function getSelector(): ?string
     {
         return $this->selector;
+    }
+
+    /**
+     * The reporter's own words on the result, if it gave any.
+     */
+    public function getHumanResult(): ?string
+    {
+        return $this->humanResult;
     }
 }

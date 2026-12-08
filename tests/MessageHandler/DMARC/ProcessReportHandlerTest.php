@@ -406,6 +406,42 @@ XML));
         self::assertSame('mx.example.net/bounces.example.com', $records[0]->getSpfDomain());
     }
 
+    public function testInvokeKeepsTheRfc9990FieldsAndTheHumanResults(): void
+    {
+        $xml = str_replace(
+            ['<np>reject</np>', '</date_range>', '<header_from>example.com</header_from>'],
+            ['<np>reject</np><testing>y</testing><discovery_method>psl</discovery_method><fo>1</fo>', '</date_range><generator>Reporter 2.0</generator><error>Late data</error>', '<header_from>example.com</header_from><envelope_to>receiver.example</envelope_to>'],
+            $this->rfc9990Xml(<<<'XML'
+<dkim>
+  <domain>example.com</domain>
+  <selector>selector</selector>
+  <result>pass</result>
+  <human_result>good signature</human_result>
+</dkim>
+<spf>
+  <domain>bounces.example.com</domain>
+  <scope>mfrom</scope>
+  <result>fail</result>
+</spf>
+XML),
+        );
+        $report = $this->createReportWithXml($xml);
+
+        $this->rfc9990Handler()(new ProcessReport($report->getId()->toRfc4122()));
+
+        $this->entityManager->refresh($report);
+        self::assertSame('y', $report->getTestingPolicy());
+        self::assertSame('psl', $report->getDiscoveryMethod());
+        self::assertSame('1', $report->getFoPolicy());
+        self::assertSame('Reporter 2.0', $report->getGenerator());
+        self::assertSame(['Late data'], $report->getReportErrors());
+
+        $records = self::getContainer()->get(ReportRecordRepository::class)->findBy(['report' => $report]);
+        self::assertCount(1, $records);
+        self::assertSame('receiver.example', $records[0]->getEnvelopeTo());
+        self::assertSame([['method' => 'dkim', 'domain' => 'example.com', 'text' => 'good signature']], $records[0]->getHumanResults());
+    }
+
     public function testInvokeFillsTheEnvelopeSenderFromItsSpfResult(): void
     {
         $report = $this->createReportWithXml($this->rfc9990Xml(<<<'XML'

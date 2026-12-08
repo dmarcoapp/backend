@@ -12,6 +12,9 @@ final readonly class ReportMetadata
         private ?string $extra_contact_info,
         private string $report_id,
         private DateRange $date_range,
+        private ?string $generator = null,
+        /** @var list<string> */
+        private array $errors = [],
     ) {}
 
     public function getOrgName(): string
@@ -37,5 +40,23 @@ final readonly class ReportMetadata
     public function getDateRange(): DateRange
     {
         return $this->date_range;
+    }
+
+    /**
+     * RFC 9990: the software that wrote the report.
+     */
+    public function getGenerator(): ?string
+    {
+        return $this->generator;
+    }
+
+    /**
+     * What the reporter says went wrong while it made the report.
+     *
+     * @return list<string>
+     */
+    public function getErrors(): array
+    {
+        return $this->errors;
     }
 }
