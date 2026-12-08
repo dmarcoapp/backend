@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\IpLookup;
 
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class IpWhoisLookupService implements IpLookupInterface
@@ -19,19 +20,26 @@ final readonly class IpWhoisLookupService implements IpLookupInterface
             throw new \InvalidArgumentException('Invalid IP address');
         }
 
-        $response = $this->httpClient->request(
-            'GET',
-            'https://ipwho.is/'.rawurlencode($ip),
-            ['timeout' => 5]
-        );
+        try {
+            $response = $this->httpClient->request(
+                'GET',
+                'https://ipwho.is/'.rawurlencode($ip),
+                ['timeout' => 5]
+            );
+            $status = $response->getStatusCode();
+            if (429 === $status || $status >= 500) {
+                throw new IpLookupUnavailableException(sprintf('ipwho.is answered with HTTP %d.', $status));
+            }
+            if (200 !== $status) {
+                return $this->emptyResult();
+            }
 
-        if (200 !== $response->getStatusCode()) {
-            return $this->emptyResult();
+            $data = $response->toArray(throw: false);
+        } catch (ExceptionInterface $e) {
+            throw new IpLookupUnavailableException('ipwho.is could not be asked: '.$e->getMessage(), previous: $e);
         }
 
-        $data = $response->toArray(throw: false);
-
-        if (!is_array($data) || ($data['success'] ?? null) !== true) {
+        if (($data['success'] ?? null) !== true) {
             return $this->emptyResult();
         }
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Service\IpLookup;
 
 use App\Service\Platform\PlatformSettingsProvider;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 
@@ -17,6 +19,7 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
         private RdapLookupService $rdapLookup,
         private CacheInterface $ipLookupCachePool,
         private PlatformSettingsProvider $settings,
+        private LoggerInterface $logger = new NullLogger(),
     ) {}
 
     #[\Override]
@@ -42,11 +45,13 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
 
         $cacheKey = 'ip_lookup_composite_'.md5($ip);
 
-        return $this->ipLookupCachePool->get($cacheKey, function (ItemInterface $item) use ($ip) {
+        return $this->ipLookupCachePool->get($cacheKey, function (ItemInterface $item, bool &$save) use ($ip) {
             $item->expiresAfter(self::CACHE_TTL);
 
-            $whois = $this->ipWhoisLookup->lookup($ip);
-            $rdap = $this->rdapLookup->lookup($ip);
+            // A service that cannot answer now leaves its part empty, and the
+            // result is not kept, so the next report asks again.
+            $whois = $this->ask($this->ipWhoisLookup, $ip, $save);
+            $rdap = $this->ask($this->rdapLookup, $ip, $save);
 
             return [
                 'name' => $whois['name'] ?? null,
@@ -57,5 +62,23 @@ final readonly class CompositeIpLookupService implements IpLookupInterface
                 ],
             ];
         });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function ask(IpLookupInterface $service, string $ip, bool &$save): array
+    {
+        try {
+            return $service->lookup($ip);
+        } catch (IpLookupUnavailableException $e) {
+            $save = false;
+            $this->logger->warning('An IP lookup service could not answer.', [
+                'error' => $e->getMessage(),
+                'ip' => $ip,
+            ]);
+
+            return [];
+        }
     }
 }

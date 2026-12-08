@@ -179,4 +179,28 @@ final class CompositeIpLookupServiceTest extends TestCase
         self::assertSame(0, $ipWhoisClient->getRequestsCount());
         self::assertSame(0, $rdapClient->getRequestsCount());
     }
+
+    public function testLookupKeepsGoingAndKeepsNothingWhenAServiceCannotAnswer(): void
+    {
+        $ipWhoisClient = new MockHttpClient([
+            new MockResponse('', ['error' => 'Idle timeout reached']),
+            new MockResponse(json_encode(['success' => true, 'connection' => ['org' => 'Google LLC']], JSON_THROW_ON_ERROR)),
+        ]);
+        $rdapClient = new MockHttpClient([
+            new MockResponse('', ['http_code' => 503]),
+            new MockResponse('', ['http_code' => 503]),
+        ]);
+
+        $service = new CompositeIpLookupService(
+            new IpWhoisLookupService($ipWhoisClient),
+            new RdapLookupService($rdapClient),
+            new ArrayAdapter(),
+            PlatformSettingsTestFactory::provider(),
+        );
+
+        self::assertNull($service->lookup('192.0.2.1')['name']);
+        // Asked again, not answered from the cache.
+        self::assertSame('Google LLC', $service->lookup('192.0.2.1')['name']);
+        self::assertSame(2, $ipWhoisClient->getRequestsCount());
+    }
 }

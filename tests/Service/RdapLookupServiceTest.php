@@ -100,7 +100,7 @@ final class RdapLookupServiceTest extends TestCase
         self::assertSame('tech@example.test', $result['email']['tech']);
     }
 
-    public function testLookupReturnsEmptyWhenRdapResponseNotOk(): void
+    public function testLookupReturnsEmptyWhenTheRegistryDoesNotKnowTheAddress(): void
     {
         $bootstrap = [
             'services' => [
@@ -113,7 +113,7 @@ final class RdapLookupServiceTest extends TestCase
 
         $responses = [
             new MockResponse(json_encode($bootstrap, JSON_THROW_ON_ERROR)),
-            new MockResponse('[]', ['http_code' => 500]),
+            new MockResponse('[]', ['http_code' => 404]),
         ];
 
         $client = new MockHttpClient($responses);

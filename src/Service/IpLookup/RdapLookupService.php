@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\IpLookup;
 
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class RdapLookupService implements IpLookupInterface
@@ -19,29 +20,37 @@ final readonly class RdapLookupService implements IpLookupInterface
             throw new \InvalidArgumentException('Invalid IP address');
         }
 
-        $bootstrap = $this->httpClient->request(
-            'GET',
-            'https://data.iana.org/rdap/ipv4.json',
-            ['timeout' => 5]
-        )->toArray();
+        try {
+            // IANA keeps one list of registries for each address family.
+            $bootstrap = $this->httpClient->request(
+                'GET',
+                str_contains($ip, ':') ? 'https://data.iana.org/rdap/ipv6.json' : 'https://data.iana.org/rdap/ipv4.json',
+                ['timeout' => 5]
+            )->toArray();
 
-        $rdapBase = $this->resolveRdapBase($bootstrap, $ip);
+            $rdapBase = $this->resolveRdapBase($bootstrap, $ip);
 
-        if (!$rdapBase) {
-            return $this->emptyResult();
+            if (!$rdapBase) {
+                return $this->emptyResult();
+            }
+
+            $response = $this->httpClient->request(
+                'GET',
+                rtrim($rdapBase, '/').'/ip/'.$ip,
+                ['timeout' => 5]
+            );
+            $status = $response->getStatusCode();
+            if (429 === $status || $status >= 500) {
+                throw new IpLookupUnavailableException(sprintf('The registry answered with HTTP %d.', $status));
+            }
+            if (200 !== $status) {
+                return $this->emptyResult();
+            }
+
+            return $this->parseRdap($response->toArray(throw: false));
+        } catch (ExceptionInterface $e) {
+            throw new IpLookupUnavailableException('The registry could not be asked: '.$e->getMessage(), previous: $e);
         }
-
-        $response = $this->httpClient->request(
-            'GET',
-            rtrim($rdapBase, '/').'/ip/'.$ip,
-            ['timeout' => 5]
-        );
-
-        if (200 !== $response->getStatusCode()) {
-            return $this->emptyResult();
-        }
-
-        return $this->parseRdap($response->toArray(throw: false));
     }
 
     private function emptyResult(): array
@@ -76,7 +85,8 @@ final readonly class RdapLookupService implements IpLookupInterface
         [$subnet, $bits] = explode('/', $cidr);
         $ipBin = inet_pton($ip);
         $netBin = inet_pton($subnet);
-        if (false === $ipBin || false === $netBin) {
+        // An IPv6 address shares its first bytes with some IPv4 range.
+        if (false === $ipBin || false === $netBin || strlen($ipBin) !== strlen($netBin)) {
             return false;
         }
 

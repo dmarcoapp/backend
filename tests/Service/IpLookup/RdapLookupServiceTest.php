@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Service\IpLookup;
 
+use App\Service\IpLookup\IpLookupUnavailableException;
 use App\Service\IpLookup\RdapLookupService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -45,25 +46,62 @@ final class RdapLookupServiceTest extends TestCase
         ], $result);
     }
 
-    public function testLookupReturnsEmptyWhenRdapRequestFails(): void
+    public function testLookupSaysWhenTheRegistryCannotAnswer(): void
     {
         $bootstrap = ['services' => [[['192.0.2.0/24'], ['https://rdap.example']]]];
-        $httpClient = new MockHttpClient([
+        $service = new RdapLookupService(new MockHttpClient([
             new MockResponse(json_encode($bootstrap)),
             new MockResponse('oops', ['http_code' => 500]),
-        ]);
+        ]));
 
-        $service = new RdapLookupService($httpClient);
-        $result = $service->lookup('192.0.2.1');
+        $this->expectException(IpLookupUnavailableException::class);
+
+        $service->lookup('192.0.2.1');
+    }
+
+    public function testLookupSaysWhenTheRegistryListCannotBeRead(): void
+    {
+        $service = new RdapLookupService(new MockHttpClient([
+            new MockResponse('', ['http_code' => 503]),
+        ]));
+
+        $this->expectException(IpLookupUnavailableException::class);
+
+        $service->lookup('192.0.2.1');
+    }
+
+    public function testLookupReturnsEmptyWhenTheRegistryDoesNotKnowTheAddress(): void
+    {
+        $bootstrap = ['services' => [[['192.0.2.0/24'], ['https://rdap.example']]]];
+        $service = new RdapLookupService(new MockHttpClient([
+            new MockResponse(json_encode($bootstrap)),
+            new MockResponse('{}', ['http_code' => 404]),
+        ]));
+
+        self::assertNull($service->lookup('192.0.2.1')['email']['abuse']);
+    }
+
+    public function testLookupAsksTheIpv6RegistryListForAnIpv6Address(): void
+    {
+        $requested = [];
+        $httpClient = new MockHttpClient(static function (string $method, string $url) use (&$requested): MockResponse {
+            $requested[] = $url;
+
+            return str_ends_with($url, '.json')
+                // 2a00:: starts with the same byte as 42.0.0.0/8.
+                ? new MockResponse(json_encode(['services' => [
+                    [['42.0.0.0/8'], ['https://rdap.apnic.example/']],
+                    [['2a00::/12'], ['https://rdap.ripe.example/']],
+                ]]))
+                : new MockResponse('{}');
+        });
+
+        new RdapLookupService($httpClient)->lookup('2a00:1450:4864:20::22a');
 
         self::assertSame([
-            'name' => null,
-            'country' => null,
-            'email' => [
-                'abuse' => null,
-                'tech' => null,
-            ],
-        ], $result);
+            'https://data.iana.org/rdap/ipv6.json',
+            'https://rdap.ripe.example/ip/2a00:1450:4864:20::22a',
+        ], $requested);
     }
 
     public function testLookupParsesRdapResponse(): void

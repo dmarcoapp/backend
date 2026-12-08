@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Service\IpLookup;
 
+use App\Service\IpLookup\IpLookupUnavailableException;
 use App\Service\IpLookup\IpWhoisLookupService;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -39,23 +41,32 @@ final class IpWhoisLookupServiceTest extends TestCase
         self::assertSame('https://ipwho.is/192.0.2.1', $requestedUrl);
     }
 
-    public function testLookupReturnsEmptyWhenResponseNotOk(): void
+    public function testLookupReturnsEmptyWhenTheAddressIsNotFound(): void
     {
-        $httpClient = new MockHttpClient([
-            new MockResponse('oops', ['http_code' => 500]),
-        ]);
+        $service = new IpWhoisLookupService(new MockHttpClient([
+            new MockResponse('oops', ['http_code' => 404]),
+        ]));
 
-        $service = new IpWhoisLookupService($httpClient);
-        $result = $service->lookup('192.0.2.1');
+        self::assertNull($service->lookup('192.0.2.1')['name']);
+    }
 
-        self::assertSame([
-            'name' => null,
-            'country' => null,
-            'email' => [
-                'abuse' => null,
-                'tech' => null,
-            ],
-        ], $result);
+    /**
+     * @return iterable<string, array{MockResponse}>
+     */
+    public static function unavailableProvider(): iterable
+    {
+        yield 'server error' => [new MockResponse('oops', ['http_code' => 500])];
+        yield 'rate limited' => [new MockResponse('slow down', ['http_code' => 429])];
+        yield 'timed out' => [new MockResponse('', ['error' => 'Idle timeout reached'])];
+        yield 'not JSON' => [new MockResponse('<html>')];
+    }
+
+    #[DataProvider('unavailableProvider')]
+    public function testLookupSaysWhenTheServiceCannotAnswer(MockResponse $response): void
+    {
+        $this->expectException(IpLookupUnavailableException::class);
+
+        new IpWhoisLookupService(new MockHttpClient([$response]))->lookup('192.0.2.1');
     }
 
     public function testLookupReturnsEmptyWhenSuccessFalse(): void
