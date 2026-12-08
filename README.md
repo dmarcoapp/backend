@@ -198,10 +198,10 @@ The worker reads each mailbox on its own schedule, every 15 minutes by default:
   does not take up ends the attempt before the password is sent.
 - Messages are found by UID from where the last read stopped, and fetched
   without marking them read. The first read goes back 30 days by default.
-- A message that is not a report is never touched. A report email is marked
-  read, moved, marked deleted, or left alone once its report is stored. DMARCo
-  never expunges.
-- At most 100 messages per read, none over 10 MB, one report attachment each.
+- A message that is not a report is never touched. Every report attached to a
+  message is read, and the email is marked read, moved, marked deleted, or left
+  alone once all of them are stored. DMARCo never expunges.
+- At most 100 messages per read, none over 10 MB.
 - After five failed reads in a row a mailbox is tried hourly.
 
 The API has a switch of its own on the Platform page, and so do its two
