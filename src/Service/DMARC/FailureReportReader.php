@@ -17,6 +17,9 @@ use ZBateson\MailMimeParser\Message\IMessagePart;
  * multipart/mixed rather than a multipart/report, so the part decides, not
  * the outer type. A mail rule that forwards it as an attachment wraps it in
  * another message, which is looked into as well.
+ *
+ * Exim writes its failure reports as plain text instead, with no
+ * message/feedback-report part; those are read too.
  */
 final class FailureReportReader
 {
@@ -24,6 +27,12 @@ final class FailureReportReader
     private const int MAX_DEPTH = 2;
     private const int MAX_FIELD_LENGTH = 255;
     private const int MAX_FIELDS = 200;
+
+    /** How a plain-text failure report begins. */
+    private const string LEGACY_OPENING = 'A message claiming to be from you has failed';
+
+    /** The line after which a plain-text report copies the headers. */
+    private const string LEGACY_HEADERS_MARKER = 'This is a copy of the headers';
 
     /**
      * The failure report a message carries, or null when it carries none.
@@ -69,6 +78,11 @@ final class FailureReportReader
             return self::data($message, $fields, $original);
         }
 
+        $legacy = self::legacyText($message, (string) $parsed->getTextContent());
+        if (null !== $legacy) {
+            return $legacy;
+        }
+
         if ($depth >= self::MAX_DEPTH) {
             return null;
         }
@@ -84,6 +98,71 @@ final class FailureReportReader
         }
 
         return null;
+    }
+
+    /**
+     * A failure report written as plain text, without a
+     * message/feedback-report part, as Exim sends it: a sentence that names
+     * the failure, fields written "Name: value", and the failed message's
+     * headers after a line that says they follow. Null for any other text.
+     */
+    private static function legacyText(MessageInterface $message, string $text): ?FailureReportData
+    {
+        $text = str_replace("\r\n", "\n", self::text($text));
+
+        // The fields come before the copy of the headers; the headers are the
+        // failed message's own, which a forger wrote, so neither the opening
+        // sentence nor a field counts there.
+        $marker = stripos($text, self::LEGACY_HEADERS_MARKER);
+        $head = false === $marker ? $text : substr($text, 0, $marker);
+        if (!str_contains($head, self::LEGACY_OPENING)) {
+            return null;
+        }
+        $headers = null;
+        if (false !== $marker) {
+            $lineEnd = strpos($text, "\n", $marker);
+            $headers = false === $lineEnd ? '' : ltrim(substr($text, $lineEnd + 1), "\n");
+        }
+
+        $fields = [];
+        preg_match_all('/^[ \t]*([A-Za-z]+(?: [A-Za-z]+)*):[ \t]+(\S[^\n]*)$/m', $head, $matches, PREG_SET_ORDER);
+        foreach (array_slice($matches, 0, self::MAX_FIELDS) as [, $name, $value]) {
+            $fields[strtolower(str_replace(' ', '-', $name))][] = trim($value);
+        }
+
+        // Without the source, the text is not a report DMARCo can use.
+        $sourceIp = self::ip($fields['sender-ip-address'][0] ?? null);
+        if (null === $sourceIp) {
+            return null;
+        }
+        ksort($fields);
+
+        [$originalHeaders, $originalFrom, $originalSubject] = self::headers($headers);
+
+        // "DMARC Results: None, Accept" gives the policy, then what was done.
+        $results = explode(',', $fields['dmarc-results'][0] ?? '');
+        $action = strtolower(trim($results[count($results) - 1]));
+
+        return new FailureReportData(
+            message: $message,
+            fields: $fields,
+            reportedDomain: self::domain($fields['sender-domain'][0] ?? null),
+            sourceIp: $sourceIp,
+            authFailure: 'dmarc',
+            deliveryResult: match ($action) {
+                'accept' => 'delivered',
+                'quarantine' => 'spam',
+                'reject' => 'reject',
+                default => null,
+            },
+            arrivalDate: self::date($fields['received-date'][0] ?? null),
+            originalMailFrom: null,
+            originalRcptTo: null,
+            originalFrom: $originalFrom,
+            originalSubject: $originalSubject,
+            userAgent: null,
+            originalHeaders: $originalHeaders,
+        );
     }
 
     /**

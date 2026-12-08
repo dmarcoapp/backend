@@ -309,7 +309,9 @@ receiver saw them. DMARCo reads them from the mailboxes: a message with a
 `message/feedback-report` part whose `Feedback-Type` is `auth-failure`, also when
 it was forwarded as an attachment. A mailbox read stores the whole report email,
 the headers and often the body of the message that failed included, and the
-fields of the feedback report.
+fields of the feedback report. Exim writes its failure reports as plain text,
+without that part; DMARCo reads those too, and takes their fields only from the
+text before the copy of the failed message's headers.
 
 A failure report can hold personal data, such as the recipient's address and
 the content of the message. Reports are deleted with the DMARC reports when the

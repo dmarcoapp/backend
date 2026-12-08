@@ -90,9 +90,87 @@ EML;
         self::assertNull(FailureReportReader::find(new FileMessage("From: a@example.com\r\nSubject: hi\r\n\r\nHello.\r\n")));
     }
 
+    public function testReadsAPlainTextReportWithoutAFeedbackPart(): void
+    {
+        $report = FailureReportReader::find(new FileMessage(self::plainTextReport()));
+
+        self::assertNotNull($report);
+        self::assertSame('example.com', $report->reportedDomain);
+        self::assertSame('203.0.113.68', $report->sourceIp);
+        self::assertSame('dmarc', $report->authFailure);
+        self::assertSame('delivered', $report->deliveryResult);
+        self::assertSame('2026-12-07T21:16:09+00:00', $report->arrivalDate?->format(\DATE_ATOM));
+        self::assertSame('user@example.com', $report->originalFrom);
+        self::assertSame('Payment from your account', $report->originalSubject);
+        self::assertStringStartsWith('Received: from [203.0.113.68]', (string) $report->originalHeaders);
+        self::assertSame(['no'], $report->fields['spf-alignment']);
+        self::assertSame(['None, Accept'], $report->fields['dmarc-results']);
+        // A field in the copied headers is the forger's, not the report's.
+        self::assertArrayNotHasKey('subject', $report->fields);
+    }
+
+    public function testFindsAPlainTextReportForwardedAsAnAttachment(): void
+    {
+        $forward = "From: admin@example.com\r\nTo: dmarc@example.com\r\nSubject: FW: report\r\nMessage-ID: <forward-text@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n--outer\r\nContent-Type: text/plain\r\n\r\nSee attached.\r\n--outer\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename=\"report.eml\"\r\n\r\n".self::plainTextReport()."\r\n--outer--\r\n";
+
+        $report = FailureReportReader::find(new FileMessage($forward));
+
+        self::assertNotNull($report);
+        self::assertSame('text-1@mailgate.example.net', $report->message->messageId());
+    }
+
+    public function testDoesNotTakeTheOpeningFromTheCopiedHeaders(): void
+    {
+        $text = "From: someone@example.com\r\nSubject: hi\r\nMessage-ID: <x@example.com>\r\n\r\nHello.\r\n\r\n------ This is a copy of the headers\r\n\r\nSubject: A message claiming to be from you has failed\r\n  Sender IP Address: 192.0.2.1\r\n";
+
+        self::assertNull(FailureReportReader::find(new FileMessage($text)));
+    }
+
+    public function testLeavesPlainTextWithoutASourceAlone(): void
+    {
+        $text = str_replace('Sender IP Address: 203.0.113.68', 'Sender IP Address: unknown', self::plainTextReport());
+
+        self::assertNull(FailureReportReader::find(new FileMessage($text)));
+    }
+
     public function testMakesTextFitForTheDatabase(): void
     {
         self::assertSame('ab?c', FailureReportReader::text("a\0b\xFFc"));
+    }
+
+    private static function plainTextReport(): string
+    {
+        return <<<'EML'
+From: no-reply@mailgate.example.net
+To: dmarc@example.com
+Subject: DMARC Forensic Report for example.com from IP 203.0.113.68
+Message-ID: <text-1@mailgate.example.net>
+Date: Mon, 07 Dec 2026 23:16:09 +0200
+MIME-Version: 1.0
+Content-Type: multipart/report; boundary="b"
+
+--b
+Content-Type: text/plain; charset="us-ascii"
+
+A message claiming to be from you has failed the published DMARC policy for your domain.
+
+  Sender Domain: example.com
+  Sender IP Address: 203.0.113.68
+  Received date: Mon, 07 Dec 2026 23:16:09 +0200
+  SPF Alignment: no
+  DKIM Alignment: no
+  DMARC Results: None, Accept
+
+------ This is a copy of the headers that were received before the error was detected.
+
+Received: from [203.0.113.68] (helo=client.example)
+	by mailgate.example.net with esmtp; Mon, 07 Dec 2026 23:16:08 +0200
+From: <user@example.com>
+Subject: Payment from your account
+To: <user@example.com>
+
+--b--
+EML;
     }
 
     private static function failureReport(): string
