@@ -8,6 +8,8 @@ use App\DTO\Input\Common\Pagination;
 use App\Enum\Common\FiltrationOperator;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\ORM\Tools\Pagination\Paginator;
+use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Uid\Uuid;
 
 trait PaginationAwareTrait
 {
@@ -52,6 +54,49 @@ trait PaginationAwareTrait
         }
 
         return new Paginator($queryBuilder->getQuery());
+    }
+
+    /**
+     * The IDs of the rows the listing's filters select, in the order of the
+     * field and then the ID, a chunk at a time, for an export that does not
+     * hold them all in memory. The field must never be null.
+     *
+     * @return \Generator<int, list<Uuid>>
+     */
+    private function iterateFilteredIds(Pagination $pagination, QueryBuilder $base, string $orderField, int $chunkSize = 200): \Generator
+    {
+        $alias = $base->getRootAliases()[0];
+        $lastValue = null;
+        $lastId = null;
+        do {
+            $queryBuilder = (clone $base)
+                ->select(sprintf('%1$s.id AS id', $alias), sprintf('%1$s.%2$s AS orderValue', $alias, $orderField))
+                ->orderBy(sprintf('%s.%s', $alias, $orderField), 'ASC')
+                ->addOrderBy(sprintf('%s.id', $alias), 'ASC')
+                ->setMaxResults($chunkSize)
+            ;
+            $this->applyFilters($pagination, $queryBuilder);
+            // Keyset paging: the next chunk starts after the last row.
+            if (null !== $lastId) {
+                $queryBuilder
+                    ->andWhere(sprintf('%1$s.%2$s > :lastValue OR (%1$s.%2$s = :lastValue AND %1$s.id > :lastId)', $alias, $orderField))
+                    ->setParameter('lastValue', $lastValue)
+                    ->setParameter('lastId', $lastId, UuidType::NAME)
+                ;
+            }
+
+            /** @var list<array{id: Uuid, orderValue: mixed}> $rows */
+            $rows = $queryBuilder->getQuery()->getArrayResult();
+            if ([] === $rows) {
+                return;
+            }
+
+            yield array_map(static fn (array $row): Uuid => $row['id'], $rows);
+
+            $last = $rows[array_key_last($rows)];
+            $lastValue = $last['orderValue'];
+            $lastId = $last['id'];
+        } while (count($rows) === $chunkSize);
     }
 
     /**

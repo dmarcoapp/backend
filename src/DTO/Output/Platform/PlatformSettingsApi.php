@@ -63,6 +63,13 @@ final class PlatformSettingsApi
     public bool $updateCheckEnabled = true;
 
     /**
+     * Whether Prometheus may scrape the metrics endpoint, and whether it has
+     * a token to do it with.
+     */
+    public bool $metricsEnabled = false;
+    public bool $metricsTokenSet = false;
+
+    /**
      * Settings still set in the environment that nothing reads any more.
      *
      * @var list<string>

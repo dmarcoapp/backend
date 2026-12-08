@@ -106,6 +106,19 @@ class PlatformSettings
     private ?bool $updateCheckEnabled = null;
 
     /**
+     * Whether Prometheus may scrape the metrics endpoint with the metrics
+     * token. Off unless switched on.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?bool $metricsEnabled = null;
+
+    /**
+     * A SHA-256 hash of the metrics token: the token is shown once.
+     */
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $metricsTokenHash = null;
+
+    /**
      * When each environment variable was taken over, by name.
      *
      * @var array<string, string>
@@ -321,6 +334,30 @@ class PlatformSettings
     public function setUpdateCheckEnabled(?bool $updateCheckEnabled): static
     {
         $this->updateCheckEnabled = $updateCheckEnabled;
+
+        return $this->touch();
+    }
+
+    public function isMetricsEnabled(): ?bool
+    {
+        return $this->metricsEnabled;
+    }
+
+    public function setMetricsEnabled(?bool $metricsEnabled): static
+    {
+        $this->metricsEnabled = $metricsEnabled;
+
+        return $this->touch();
+    }
+
+    public function getMetricsTokenHash(): ?string
+    {
+        return $this->metricsTokenHash;
+    }
+
+    public function setMetricsTokenHash(?string $metricsTokenHash): static
+    {
+        $this->metricsTokenHash = $metricsTokenHash;
 
         return $this->touch();
     }

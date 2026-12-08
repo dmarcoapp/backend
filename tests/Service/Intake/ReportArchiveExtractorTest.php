@@ -80,7 +80,7 @@ final class ReportArchiveExtractorTest extends TestCase
         $bigXml = '<feedback>'.str_repeat(' ', ReportArchiveExtractor::MAX_XML_BYTES).'</feedback>';
 
         yield 'empty' => ['', 'empty'];
-        yield 'neither XML nor an archive' => ["%PDF-1.7\nnot a report", 'neither XML'];
+        yield 'neither XML nor an archive' => ["%PDF-1.7\nnot a report", 'neither XML, JSON'];
         yield 'too large before unpacking' => [str_repeat('<', ReportArchiveExtractor::MAX_INPUT_BYTES + 1), 'size limit'];
         yield 'plain XML past the limit' => [$bigXml, 'size limit'];
         yield 'gzip bomb past the limit' => [(string) gzencode($bigXml, 9), 'size limit'];
@@ -92,7 +92,7 @@ final class ReportArchiveExtractorTest extends TestCase
         yield 'zip with two files' => [self::zip(['a.xml' => self::XML, 'b.xml' => self::XML]), 'more than one'];
         yield 'zip with a path outside itself' => [self::zip(['../../etc/report.xml' => self::XML]), 'outside itself'];
         yield 'zip with an absolute path' => [self::zip(['/tmp/report.xml' => self::XML]), 'outside itself'];
-        yield 'zip holding something else' => [self::zip(['report.exe' => self::XML]), 'other than an XML report'];
+        yield 'zip holding something else' => [self::zip(['report.exe' => self::XML]), 'other than a report'];
         yield 'zip holding a zip' => [self::zip(['report.xml' => self::zip(['inner.xml' => self::XML])]), 'other than XML'];
         yield 'zip with many entries' => [self::zip(array_fill_keys(array_map(static fn (int $i): string => "d$i/", range(1, 6)), null)), 'one report'];
         yield 'zip with only directories' => [self::zip(['reports/' => null]), 'no report'];

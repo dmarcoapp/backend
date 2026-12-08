@@ -54,7 +54,8 @@ Services in the Docker stack:
 
 - Reports read from any number of mailboxes over IMAP, with TLS and a checked
   certificate
-- Reports uploaded through the API with revocable keys, as XML, gzip, or zip
+- Reports uploaded through the API with revocable keys, as XML or JSON, gzip,
+  or zip
 - Signed inbound webhook for a mail gateway, carrying the report XML
 - Report archives unpacked within size limits counted while unpacking, and XML
   with a document type refused
@@ -63,9 +64,14 @@ Services in the Docker stack:
   or count is left out, and the rest of the report is kept
 - A report read from XML that is not well-formed is marked, and a later copy
   of it with more records takes its place
+- SMTP TLS reports (RFC 8460) read from the same mailboxes and uploads
+- DMARC failure reports (RFC 6591) read from the mailboxes and kept whole, with
+  the message that failed
 - Async processing of reports, report records, domains, and source IP data
 - REST API under `/v1`, with OpenAPI documentation at `/v1/doc`
-- The records of the reports a filter selects exported as CSV or JSON
+- The records of the reports a filter selects exported as CSV or JSON, and
+  the TLS and failure reports a filter selects the same way
+- Prometheus metrics, off until switched on, behind a metrics token
 - An MCP endpoint for AI assistants, off until switched on, with read-only or
   read-and-change access by MCP token or OAuth 2.1
 - One operator account, created from the command line, with login, refresh
@@ -278,6 +284,69 @@ Message handling:
 once its `WEBHOOK_URL` points to this endpoint and both sides have the same
 secret. Until `APP_ENCRYPTION_KEY`
 is set, the secret is `APP_INBOUND_REPORT_EMAIL_WEBHOOK_SECRET`.
+
+## SMTP TLS reports
+
+A domain that publishes a `_smtp._tls` TXT record with a `rua` address asks
+sending servers to report whether they could deliver to it over TLS. The
+reports are JSON, usually gzip-compressed, and DMARCo reads them from the same
+mailboxes as DMARC reports and from the upload endpoint. Each report is stored
+with its policies, their session counts, and the failure details, and the JSON
+as it arrived. A report a reporter sends again is stored once.
+
+The API is under `/v1/tls/reports`, and `/v1/tls/reports/export` writes the
+reports the list's filters select as CSV or JSON, one row per policy. When the
+filters name a policy domain, only that domain's policies are written. The
+dashboard API and the weekly overview count the sessions by policy domain. The
+sender blocklist applies to TLS reports, and a policy for a blocked domain is
+left out. TLS reports are deleted with the
+DMARC reports when the retention window runs out.
+
+## Failure reports
+
+DMARC failure reports describe single messages that failed DMARC, as the
+receiver saw them. DMARCo reads them from the mailboxes: a message with a
+`message/feedback-report` part whose `Feedback-Type` is `auth-failure`, also when
+it was forwarded as an attachment. A mailbox read stores the whole report email,
+the headers and often the body of the message that failed included, and the
+fields of the feedback report.
+
+A failure report can hold personal data, such as the recipient's address and
+the content of the message. Reports are deleted with the DMARC reports when the
+retention window runs out, or by hand. The API is under
+`/v1/dmarc/failure-reports`, and `/v1/dmarc/failure-reports/{id}/raw` returns
+the report email as `message/rfc822`. `/v1/dmarc/failure-reports/export` writes
+the reports the list's filters select as CSV or JSON, one row per report,
+without the headers and body of the message that failed. The dashboard API and
+the weekly overview count the reports by domain. The sender and domain
+blocklists apply.
+
+## Metrics
+
+`GET /v1/metrics` returns metrics in the Prometheus text format. It is off
+until `metricsEnabled` is switched on through `/v1/platform/settings`, which the
+dashboard's Platform page does under Monitoring, and it answers `404` while it
+is off. Prometheus sends a metrics token, `dmarco_metrics_...`, as a Bearer
+token. There is one token at a time: `POST /v1/platform/metrics-token` makes or
+replaces it and shows it once, and `DELETE` revokes it. Only a hash of it is
+kept. A request without the token gets `401`.
+
+Every metric is a gauge. The report numbers cover the last seven full days in
+UTC, so they do not grow forever:
+
+| Metric | Labels | What it is |
+| --- | --- | --- |
+| `dmarco_info` | `version` | The running backend version |
+| `dmarco_domains` | | Domains DMARCo has received DMARC reports for |
+| `dmarco_last_report_received_timestamp_seconds` | | When the latest DMARC report arrived |
+| `dmarco_dmarc_messages` | `domain`, `result` | Messages in DMARC reports, `pass` or `fail` |
+| `dmarco_dmarc_messages_quarantined_or_rejected` | `domain` | Messages receivers quarantined or rejected |
+| `dmarco_tls_sessions` | `domain`, `result` | SMTP TLS sessions, `successful` or `failed` |
+| `dmarco_failure_reports` | `domain` | Failure reports received |
+| `dmarco_mailbox_up` | `mailbox` | Whether the last read of a mailbox succeeded |
+| `dmarco_mailbox_consecutive_failures` | `mailbox` | Failed reads since the last one that succeeded |
+| `dmarco_mailbox_last_success_timestamp_seconds` | `mailbox` | When a mailbox was last read |
+| `dmarco_queue_messages` | `queue` | Messages waiting in `async`, `async_low`, and `failed` |
 
 ## MCP endpoint
 

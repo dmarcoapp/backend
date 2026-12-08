@@ -9,7 +9,9 @@ use App\Enum\Notification\NotificationEvent;
 use App\Message\User\SendWeeklyOverview;
 use App\MessageHandler\User\SendWeeklyOverviewHandler;
 use App\Repository\DMARC\DomainRepository;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Repository\User\UserRepository;
 use App\Service\User\DMARC\WeeklyOverviewProvider;
 use App\Tests\Support\NotificationRecorder;
@@ -97,6 +99,8 @@ final class SendWeeklyOverviewHandlerTest extends TestCase
                 $domainRepository,
                 PlatformSettingsTestFactory::intakeAddresses(PlatformSettingsTestFactory::gatewaySettings('postbox-token', 'aggregate-reports.example.test')),
                 new MockClock('2026-10-20 06:00:00 UTC'),
+                $this->createStub(TlsReportRepository::class),
+                $this->createStub(FailureReportRepository::class),
             ),
             NotificationRecorder::factory(),
             $recorder->notifier(),

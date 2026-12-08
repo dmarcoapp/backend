@@ -13,6 +13,8 @@ use App\Service\Intake\ReportArchiveException;
 use App\Service\Intake\ReportArchiveExtractor;
 use App\Service\Intake\ReportIngestor;
 use App\Service\Platform\PlatformSettingsProvider;
+use App\Service\TLS\TlsReportIngestor;
+use App\Service\TLS\TlsReportParser;
 use OpenApi\Attributes as OA;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -24,8 +26,8 @@ use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * Takes a report file uploaded with an API key: the XML itself, or the gzip
- * or zip it was mailed in. This sits outside the signed-in API, in a firewall
+ * Takes a report file uploaded with an API key: a DMARC aggregate report's
+ * XML or an SMTP TLS report's JSON, or the gzip or zip it was mailed in. This sits outside the signed-in API, in a firewall
  * of its own, so the key is all that lets a request in.
  */
 final class ReportUploadController extends AbstractController
@@ -36,11 +38,12 @@ final class ReportUploadController extends AbstractController
         private readonly ReportArchiveExtractor $extractor,
         private readonly ReportXMLProcessor $xmlProcessor,
         private readonly ReportIngestor $ingestor,
+        private readonly TlsReportIngestor $tlsIngestor,
         private readonly RateLimiterFactoryInterface $reportIntakeLimiter,
     ) {}
 
     #[OA\Post(
-        summary: 'Uploads a DMARC aggregate report: XML, or the gzip or zip it came in. Authorization: Bearer <API key>.',
+        summary: 'Uploads a DMARC aggregate report (XML) or an SMTP TLS report (JSON), or the gzip or zip it came in. Authorization: Bearer <API key>.',
     )]
     #[OA\Response(response: 202, description: 'Taken, to be processed.')]
     #[OA\Response(response: 200, description: 'Already received, or from a blocked sender. Nothing more happens.')]
@@ -78,27 +81,33 @@ final class ReportUploadController extends AbstractController
         }
 
         try {
-            $xml = $this->extractor->extract($content);
+            $report = $this->extractor->extract($content);
         } catch (ReportArchiveException $e) {
             return new JsonResponse(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         // Checked now as well as later, so the uploader learns it right away.
-        $problem = $this->xmlProcessor->problem($xml);
+        $isTlsReport = ReportArchiveExtractor::isJson($report);
+        $problem = $isTlsReport ? TlsReportParser::problem($report) : $this->xmlProcessor->problem($report);
         if (null !== $problem) {
-            return new JsonResponse(['error' => 'The file is not a readable DMARC aggregate report: '.$problem], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return new JsonResponse(['error' => sprintf(
+                'The file is not a readable %s: %s',
+                $isTlsReport ? 'SMTP TLS report' : 'DMARC aggregate report',
+                $problem,
+            )], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        $outcome = $this->ingestor->ingest(new IncomingReport(
+        $incoming = new IncomingReport(
             source: ReportSource::UPLOAD,
             // The same file uploaded twice is recognized by its content.
-            messageId: sprintf('<%s@api.dmarco>', hash('sha256', $xml)),
+            messageId: sprintf('<%s@api.dmarco>', hash('sha256', $report)),
             fromAddress: self::emailHeader($request, 'X-Report-From') ?? 'api-key:'.$key->getName(),
             toAddress: self::emailHeader($request, 'X-Report-Recipient') ?? 'api',
-            filename: (string) $request->headers->get('X-Report-Filename', 'report.xml'),
-            xml: $xml,
+            filename: (string) $request->headers->get('X-Report-Filename', $isTlsReport ? 'report.json' : 'report.xml'),
+            content: $report,
             apiKey: $key,
-        ));
+        );
+        $outcome = $isTlsReport ? $this->tlsIngestor->ingest($incoming) : $this->ingestor->ingest($incoming);
 
         return new JsonResponse(
             ['status' => $outcome->value],

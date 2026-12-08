@@ -138,6 +138,10 @@ final class PlatformSettingsController extends AbstractController
             $settings->setUpdateCheckEnabled($input->updateCheckEnabled);
         }
 
+        if (null !== $input->metricsEnabled) {
+            $settings->setMetricsEnabled($input->metricsEnabled);
+        }
+
         if (null !== $input->reportAddressDomain) {
             $domain = strtolower(trim($input->reportAddressDomain));
             $settings->setReportAddressDomain('' === $domain ? null : $domain);

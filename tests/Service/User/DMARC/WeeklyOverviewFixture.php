@@ -47,6 +47,11 @@ final class WeeklyOverviewFixture
                 ),
                 new Finding(type: WeeklyFindingType::NEW_DOMAIN, domain: $new, messages: 928),
             ],
+            tlsDomains: [
+                ['domain' => 'example.org', 'successfulSessions' => 1000, 'failedSessions' => 25],
+                ['domain' => 'example.com', 'successfulSessions' => 4000, 'failedSessions' => 0],
+            ],
+            failureReports: [['domain' => 'example.org', 'count' => 3], ['domain' => null, 'count' => 1]],
         );
     }
 
@@ -58,6 +63,7 @@ final class WeeklyOverviewFixture
             traffic: $domain->traffic,
             previousTraffic: new TrafficTotals(7100, 6900, 0, 200),
             domains: [$domain],
+            tlsDomains: [['domain' => 'example.com', 'successfulSessions' => 900, 'failedSessions' => 0]],
             findings: [],
         );
     }
@@ -183,6 +189,8 @@ final class WeeklyOverviewFixture
      * @param list<DomainSummary> $domains
      * @param list<Finding>       $findings
      * @param list<string>        $reportingOrganizations
+     * @param list<array{domain: string, successfulSessions: int, failedSessions: int}> $tlsDomains
+     * @param list<array{domain: null|string, count: int}>                              $failureReports
      */
     private static function overview(
         TrafficTotals $traffic,
@@ -191,6 +199,8 @@ final class WeeklyOverviewFixture
         array $findings,
         int $reportCount = 57,
         array $reportingOrganizations = ['google.com', 'Enterprise Outlook', 'Yahoo'],
+        array $tlsDomains = [],
+        array $failureReports = [],
     ): WeeklyOverview {
         return new WeeklyOverview(
             periodStart: new \DateTimeImmutable('2026-10-12 00:00:00'),
@@ -204,6 +214,8 @@ final class WeeklyOverviewFixture
             domains: $domains,
             findings: $findings,
             reportAddress: 'postbox-token@aggregate-reports.example.test',
+            tlsDomains: $tlsDomains,
+            failureReports: $failureReports,
         );
     }
 }

@@ -10,9 +10,11 @@ namespace App\DTO\Output\User\WeeklyOverview;
 final readonly class WeeklyOverview
 {
     /**
-     * @param list<string>        $reportingOrganizations
-     * @param list<DomainSummary> $domains                the ones needing attention first, then by volume
-     * @param list<Finding>       $findings               the most important first
+     * @param list<string>                                                              $reportingOrganizations
+     * @param list<DomainSummary>                                                       $domains                the ones needing attention first, then by volume
+     * @param list<Finding>                                                             $findings               the most important first
+     * @param list<array{domain: string, successfulSessions: int, failedSessions: int}> $tlsDomains             SMTP TLS sessions by policy domain, the most failed first
+     * @param list<array{domain: null|string, count: int}>                              $failureReports         DMARC failure reports by domain, the most first
      */
     public function __construct(
         public \DateTimeImmutable $periodStart,
@@ -28,7 +30,39 @@ final readonly class WeeklyOverview
         public array $findings,
         // Where the user's DMARC records should send reports.
         public string $reportAddress,
+        public array $tlsDomains = [],
+        public array $failureReports = [],
     ) {}
+
+    public function hasTlsReports(): bool
+    {
+        return [] !== $this->tlsDomains;
+    }
+
+    public function tlsSuccessfulSessions(): int
+    {
+        return array_sum(array_column($this->tlsDomains, 'successfulSessions'));
+    }
+
+    public function tlsFailedSessions(): int
+    {
+        return array_sum(array_column($this->tlsDomains, 'failedSessions'));
+    }
+
+    /**
+     * The policy domains some sessions failed for.
+     *
+     * @return list<array{domain: string, successfulSessions: int, failedSessions: int}>
+     */
+    public function tlsDomainsWithFailures(): array
+    {
+        return array_values(array_filter($this->tlsDomains, static fn (array $domain): bool => $domain['failedSessions'] > 0));
+    }
+
+    public function failureReportCount(): int
+    {
+        return array_sum(array_column($this->failureReports, 'count'));
+    }
 
     public function hasReports(): bool
     {

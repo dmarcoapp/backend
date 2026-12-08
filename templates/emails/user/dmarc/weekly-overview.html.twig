@@ -260,6 +260,43 @@
         {% endif %}
     {% endif %}
 
+    {# SMTP TLS and failure reports, when any arrived #}
+    {% set tls_failing = overview.tlsDomainsWithFailures %}
+    {% if overview.hasTlsReports or overview.failureReportCount > 0 %}
+        <h2 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 700;">TLS and failure reports</h2>
+        {% if overview.hasTlsReports %}
+            {% set tls_total = overview.tlsSuccessfulSessions + overview.tlsFailedSessions %}
+            <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.5;">
+                {% if tls_failing is empty %}
+                    Mail servers that sent to your domains set up an encrypted connection in all {{ weekly.count(tls_total, 'session', 'sessions') }} they reported.
+                {% else %}
+                    Mail servers that sent to your domains could not set up an encrypted connection in {{ overview.tlsFailedSessions|number_format }} of {{ weekly.count(tls_total, 'session', 'sessions') }} they reported.
+                {% endif %}
+            </p>
+            {% if tls_failing is not empty %}
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 8px 0; font-size: 14px;">
+                    {% for domain in tls_failing|slice(0, 5) %}
+                        <tr>
+                            <td style="padding: 2px 0; word-break: break-word;"><a href="{{ frontend_url }}/tls-reports?filter.eq.policies.policyDomain={{ domain.domain|url_encode }}" style="color: #1a1720;">{{ domain.domain }}</a></td>
+                            <td align="right" style="padding: 2px 0 2px 12px; white-space: nowrap; color: {{ amber }}; font-weight: 600;">{{ domain.failedSessions|number_format }} of {{ (domain.successfulSessions + domain.failedSessions)|number_format }} failed</td>
+                        </tr>
+                    {% endfor %}
+                </table>
+                {% if tls_failing|length > 5 %}
+                    <p style="margin: 0 0 8px 0; font-size: 13px; color: {{ muted }};">And {{ tls_failing|length - 5 }} more in the TLS reports.</p>
+                {% endif %}
+            {% endif %}
+        {% endif %}
+        {% if overview.failureReportCount > 0 %}
+            {% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
+            <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 1.5;">
+                {{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{% if overview.failureReports|length > 5 %}, and others{% endif %}.
+                <a href="{{ frontend_url }}/failure-reports" style="color: #c2540a;">See the failure reports</a>.
+            </p>
+        {% endif %}
+        <div style="height: 20px; line-height: 20px; font-size: 1px;">&nbsp;</div>
+    {% endif %}
+
     {# Where to go next #}
     {% set focus = attention|length == 1 ? attention|first : null %}
     {% if focus and focus.domainId %}

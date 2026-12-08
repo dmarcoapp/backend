@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\MessageHandler\DMARC;
 
 use App\Message\DMARC\DeleteExpiredReports;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Service\Platform\PlatformSettingsProvider;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
@@ -15,6 +17,8 @@ final readonly class DeleteExpiredReportsHandler
 {
     public function __construct(
         private ReportRepository $reportRepository,
+        private TlsReportRepository $tlsReportRepository,
+        private FailureReportRepository $failureReportRepository,
         private PlatformSettingsProvider $settings,
     ) {}
 
@@ -31,5 +35,8 @@ final readonly class DeleteExpiredReportsHandler
         );
 
         $this->reportRepository->deleteReportsOlderThan($threshold);
+        // TLS and failure reports follow the same retention.
+        $this->tlsReportRepository->deleteReportsReceivedBefore($threshold);
+        $this->failureReportRepository->deleteReportsReceivedBefore($threshold);
     }
 }

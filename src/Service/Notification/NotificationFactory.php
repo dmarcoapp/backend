@@ -52,6 +52,13 @@ final readonly class NotificationFactory
                 ['label' => 'Reports', 'value' => number_format($overview->reportCount)],
             ];
         }
+        if ($overview->hasTlsReports()) {
+            $sessions = $overview->tlsSuccessfulSessions() + $overview->tlsFailedSessions();
+            $facts[] = ['label' => 'TLS sessions failed', 'value' => sprintf('%s of %s', number_format($overview->tlsFailedSessions()), number_format($sessions))];
+        }
+        if ($overview->failureReportCount() > 0) {
+            $facts[] = ['label' => 'Failure reports', 'value' => number_format($overview->failureReportCount())];
+        }
 
         return new Notification(
             NotificationEvent::WEEKLY_OVERVIEW,

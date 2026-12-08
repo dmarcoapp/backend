@@ -8,13 +8,20 @@ use App\DTO\Output\User\Dashboard;
 use App\Helper\Date;
 use App\Helper\Trend;
 use App\Repository\DMARC\DomainRepository;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 
 final readonly class DashboardMetricsProvider
 {
+    /** How many domains the TLS and failure report cards list. */
+    private const int DOMAIN_LIMIT = 5;
+
     public function __construct(
         private ReportRepository $reportRepository,
         private DomainRepository $domainRepository,
+        private TlsReportRepository $tlsReportRepository,
+        private FailureReportRepository $failureReportRepository,
     ) {}
 
     public function provide(int $periodDays): Dashboard
@@ -76,6 +83,73 @@ final readonly class DashboardMetricsProvider
             topSenders: $topSenders,
             sourceCountryDistribution: $sourceCountryDistribution,
             topReportingOrganizations: $topReportingOrganizations,
+            tls: $this->tls($currentPeriod, $previousPeriod),
+            failureReports: $this->failureReports($currentPeriod, $previousPeriod),
         );
+    }
+
+    /**
+     * Sessions in the SMTP TLS reports, and the domains with the most failed
+     * ones, then the most sessions.
+     *
+     * @return array{successfulSessions: int, failedSessions: int, failedTrend: float, domains: list<array{domain: string, successfulSessions: int, failedSessions: int}>}
+     */
+    private function tls(\DatePeriod $currentPeriod, \DatePeriod $previousPeriod): array
+    {
+        [$from, $to] = self::bounds($currentPeriod);
+        $current = $this->tlsReportRepository->getSessionTotals($from, $to);
+        $previous = $this->tlsReportRepository->getSessionTotals(...self::bounds($previousPeriod));
+
+        $domains = $this->tlsReportRepository->getSessionsByDomain($from, $to);
+        usort($domains, static fn (array $a, array $b): int => [$b['failed'], $b['successful'] + $b['failed'], $a['domain']]
+            <=> [$a['failed'], $a['successful'] + $a['failed'], $b['domain']]);
+
+        return [
+            'successfulSessions' => $current['successful'],
+            'failedSessions' => $current['failed'],
+            'failedTrend' => Trend::calculate((float) $current['failed'], (float) $previous['failed']),
+            'domains' => array_map(static fn (array $row): array => [
+                'domain' => $row['domain'],
+                'successfulSessions' => $row['successful'],
+                'failedSessions' => $row['failed'],
+            ], array_slice($domains, 0, self::DOMAIN_LIMIT)),
+        ];
+    }
+
+    /**
+     * The failure reports that arrived, and the domains with the most.
+     *
+     * @return array{count: int, trend: float, domains: list<array{domain: null|string, count: int}>}
+     */
+    private function failureReports(\DatePeriod $currentPeriod, \DatePeriod $previousPeriod): array
+    {
+        [$from, $to] = self::bounds($currentPeriod);
+        $count = $this->failureReportRepository->countReceivedBetween($from, $to);
+        $previousCount = $this->failureReportRepository->countReceivedBetween(...self::bounds($previousPeriod));
+
+        $byDomain = $this->failureReportRepository->countByDomain($from, $to);
+        arsort($byDomain);
+        $domains = [];
+        foreach (array_slice($byDomain, 0, self::DOMAIN_LIMIT, true) as $domain => $reports) {
+            // Array keys made of digits turn into integers, hence the cast.
+            $domains[] = ['domain' => '' === (string) $domain ? null : (string) $domain, 'count' => $reports];
+        }
+
+        return [
+            'count' => $count,
+            'trend' => Trend::calculate((float) $count, (float) $previousCount),
+            'domains' => $domains,
+        ];
+    }
+
+    /**
+     * @return array{\DateTimeImmutable, \DateTimeImmutable}
+     */
+    private static function bounds(\DatePeriod $period): array
+    {
+        $start = \DateTimeImmutable::createFromInterface($period->getStartDate());
+        $end = $period->getEndDate();
+
+        return [$start, null === $end ? $start->modify('+1 day') : \DateTimeImmutable::createFromInterface($end)];
     }
 }

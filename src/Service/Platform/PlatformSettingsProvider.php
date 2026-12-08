@@ -85,6 +85,15 @@ final readonly class PlatformSettingsProvider
         return false !== $this->settings()->isUpdateCheckEnabled();
     }
 
+    /**
+     * The metrics endpoint for Prometheus. Off unless switched on, and it
+     * came after the settings moved into the database.
+     */
+    public function isMetricsEnabled(): bool
+    {
+        return true === $this->settings()->isMetricsEnabled();
+    }
+
     public function reportAddressToken(): string
     {
         return $this->settings()->getReportAddressToken();

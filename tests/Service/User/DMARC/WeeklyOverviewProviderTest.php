@@ -10,7 +10,9 @@ use App\DTO\Output\User\WeeklyOverview\WeeklyOverview;
 use App\Entity\DMARC\Domain;
 use App\Entity\User\User;
 use App\Repository\DMARC\DomainRepository;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Service\User\DMARC\WeeklyOverviewProvider;
 use App\Tests\Support\PlatformSettingsTestFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -48,6 +50,31 @@ final class WeeklyOverviewProviderTest extends TestCase
         self::assertSame($end, $overview->periodEnd->format('Y-m-d'));
         self::assertEquals($overview->periodStart->modify('-7 days'), $overview->previousPeriodStart);
         self::assertEquals($overview->periodStart->modify('-1 day'), $overview->previousPeriodEnd);
+    }
+
+    public function testSummarizesTlsSessionsAndFailureReportsOfTheWeek(): void
+    {
+        $tlsReportRepository = self::createStub(TlsReportRepository::class);
+        $tlsReportRepository->method('getSessionsByDomain')->willReturnCallback(static function (\DateTimeImmutable $from, \DateTimeImmutable $to): array {
+            self::assertSame('2026-10-12 00:00', $from->format('Y-m-d H:i'));
+            self::assertSame('2026-10-19 00:00', $to->format('Y-m-d H:i'));
+
+            return [
+                ['domain' => 'clean.example', 'successful' => 900, 'failed' => 0],
+                ['domain' => 'broken.example', 'successful' => 100, 'failed' => 25],
+            ];
+        });
+        $failureReportRepository = self::createStub(FailureReportRepository::class);
+        $failureReportRepository->method('countByDomain')->willReturn(['' => 1, 'broken.example' => 3]);
+
+        $overview = self::provide(self::user(), '2026-10-20 06:00', traffic: [], previousTraffic: [], policies: [], failingSources: [], knownDomains: [], tlsReportRepository: $tlsReportRepository, failureReportRepository: $failureReportRepository);
+
+        self::assertSame(['broken.example', 'clean.example'], array_column($overview->tlsDomains, 'domain'));
+        self::assertSame(1000, $overview->tlsSuccessfulSessions());
+        self::assertSame(25, $overview->tlsFailedSessions());
+        self::assertSame(['broken.example'], array_column($overview->tlsDomainsWithFailures(), 'domain'));
+        self::assertSame([['domain' => 'broken.example', 'count' => 3], ['domain' => null, 'count' => 1]], $overview->failureReports);
+        self::assertSame(4, $overview->failureReportCount());
     }
 
     public function testBuildsDomainsAndFindingsFromTheWeek(): void
@@ -197,6 +224,8 @@ final class WeeklyOverviewProviderTest extends TestCase
         array $failingSources,
         array $knownDomains,
         array $firstReports = [],
+        ?TlsReportRepository $tlsReportRepository = null,
+        ?FailureReportRepository $failureReportRepository = null,
     ): WeeklyOverview {
         $reportRepository = self::createStub(ReportRepository::class);
         $reportRepository->method('getTrafficByDomain')->willReturnCallback(
@@ -223,6 +252,8 @@ final class WeeklyOverviewProviderTest extends TestCase
             $domainRepository,
             PlatformSettingsTestFactory::intakeAddresses(PlatformSettingsTestFactory::gatewaySettings('postbox-token', 'aggregate-reports.example.test')),
             new MockClock($now.' UTC'),
+            $tlsReportRepository ?? self::createStub(TlsReportRepository::class),
+            $failureReportRepository ?? self::createStub(FailureReportRepository::class),
         )->provide();
     }
 

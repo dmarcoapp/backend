@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Service\Intake;
 
 /**
- * Unpacks a DMARC aggregate report from the file it arrives in: plain XML, gzip
- * or zip. Whatever comes from a mailbox or the API is treated as hostile, so
+ * Unpacks a report from the file it arrives in: plain, gzip or zip. A DMARC
+ * aggregate report is XML, an SMTP TLS report (RFC 8460) is JSON. Whatever comes from a mailbox or the API is treated as hostile, so
  * the kind of file is taken from its first bytes, never from its name or its
  * declared type, and every size is counted while unpacking rather than taken
  * from a header that could lie.
@@ -51,8 +51,8 @@ final readonly class ReportArchiveExtractor
         return match (true) {
             str_starts_with($content, self::GZIP_MAGIC) => $this->gunzip($content),
             str_starts_with($content, self::ZIP_MAGIC) => $this->unzip($content),
-            self::looksLikeXml($content) => $this->plain($content),
-            default => throw new ReportArchiveException('The attachment is neither XML, gzip nor zip.'),
+            self::looksLikeXml($content) || self::isJson($content) => $this->plain($content),
+            default => throw new ReportArchiveException('The attachment is neither XML, JSON, gzip nor zip.'),
         };
     }
 
@@ -63,7 +63,7 @@ final readonly class ReportArchiveExtractor
     public static function isReportCandidate(?string $filename, ?string $contentType): bool
     {
         $name = strtolower(trim((string) $filename));
-        foreach (['.xml', '.xml.gz', '.gz', '.gzip', '.zip'] as $extension) {
+        foreach (['.xml', '.json', '.gz', '.gzip', '.zip'] as $extension) {
             if ('' !== $name && str_ends_with($name, $extension)) {
                 return true;
             }
@@ -73,12 +73,26 @@ final readonly class ReportArchiveExtractor
 
         return in_array($type, [
             'application/gzip',
+            'application/json',
+            'application/tlsrpt+gzip',
+            'application/tlsrpt+json',
             'application/x-gzip',
             'application/zip',
             'application/x-zip-compressed',
             'application/xml',
             'text/xml',
         ], true);
+    }
+
+    /**
+     * Whether unpacked content is JSON, which only a TLS report is. As with
+     * XML, a first look: the parser decides.
+     */
+    public static function isJson(string $content): bool
+    {
+        $start = ltrim(substr($content, 0, 512), "\xEF\xBB\xBF \t\r\n");
+
+        return str_starts_with($start, '{');
     }
 
     private function plain(string $content): string
@@ -124,7 +138,7 @@ final readonly class ReportArchiveExtractor
             throw new ReportArchiveException('The gzip file goes on after the report.');
         }
 
-        return $this->xmlOrFail($xml);
+        return $this->reportOrFail($xml);
     }
 
     private function unzip(string $content): string
@@ -182,8 +196,8 @@ final readonly class ReportArchiveExtractor
                     throw new ReportArchiveException('The zip file holds more than one file.');
                 }
 
-                if (!str_ends_with(strtolower($name), '.xml')) {
-                    throw new ReportArchiveException('The zip file holds something other than an XML report.');
+                if (!str_ends_with(strtolower($name), '.xml') && !str_ends_with(strtolower($name), '.json')) {
+                    throw new ReportArchiveException('The zip file holds something other than a report.');
                 }
 
                 if (0 !== ($entry['encryption_method'] ?? 0)) {
@@ -197,7 +211,7 @@ final readonly class ReportArchiveExtractor
                 throw new ReportArchiveException('The zip file holds no report.');
             }
 
-            return $this->xmlOrFail($this->readEntry($zip, $reportIndex));
+            return $this->reportOrFail($this->readEntry($zip, $reportIndex));
         } finally {
             $zip->close();
         }
@@ -233,13 +247,13 @@ final readonly class ReportArchiveExtractor
         }
     }
 
-    private function xmlOrFail(string $xml): string
+    private function reportOrFail(string $content): string
     {
-        if (!self::looksLikeXml($xml)) {
-            throw new ReportArchiveException('The archive holds something other than XML.');
+        if (!self::looksLikeXml($content) && !self::isJson($content)) {
+            throw new ReportArchiveException('The archive holds something other than XML or JSON.');
         }
 
-        return $xml;
+        return $content;
     }
 
     /**

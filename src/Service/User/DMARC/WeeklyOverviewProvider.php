@@ -12,7 +12,9 @@ use App\DTO\Output\User\WeeklyOverview\WeeklyOverview;
 use App\Entity\DMARC\Domain;
 use App\Enum\User\WeeklyFindingType;
 use App\Repository\DMARC\DomainRepository;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Service\Intake\IntakeAddresses;
 use Psr\Clock\ClockInterface;
 
@@ -38,6 +40,8 @@ final readonly class WeeklyOverviewProvider
         private DomainRepository $domainRepository,
         private IntakeAddresses $intakeAddresses,
         private ClockInterface $clock,
+        private TlsReportRepository $tlsReportRepository,
+        private FailureReportRepository $failureReportRepository,
     ) {}
 
     public function provide(): WeeklyOverview
@@ -91,7 +95,53 @@ final readonly class WeeklyOverviewProvider
                 ...self::quietDomainFindings($domains, $previousRows, $knownDomains),
             ],
             reportAddress: $this->intakeAddresses->primary() ?? '',
+            tlsDomains: $this->tlsDomains($week),
+            failureReports: $this->failureReports($week),
         );
+    }
+
+    /**
+     * @return list<array{domain: string, successfulSessions: int, failedSessions: int}>
+     */
+    private function tlsDomains(\DatePeriod $week): array
+    {
+        [$from, $to] = self::bounds($week);
+        $domains = array_map(static fn (array $row): array => [
+            'domain' => $row['domain'],
+            'successfulSessions' => $row['successful'],
+            'failedSessions' => $row['failed'],
+        ], $this->tlsReportRepository->getSessionsByDomain($from, $to));
+        usort($domains, static fn (array $a, array $b): int => [$b['failedSessions'], $b['successfulSessions'], $a['domain']]
+            <=> [$a['failedSessions'], $a['successfulSessions'], $b['domain']]);
+
+        return $domains;
+    }
+
+    /**
+     * @return list<array{domain: null|string, count: int}>
+     */
+    private function failureReports(\DatePeriod $week): array
+    {
+        $counts = $this->failureReportRepository->countByDomain(...self::bounds($week));
+        arsort($counts);
+        $reports = [];
+        foreach ($counts as $domain => $count) {
+            // Array keys made of digits turn into integers, hence the cast.
+            $reports[] = ['domain' => '' === (string) $domain ? null : (string) $domain, 'count' => $count];
+        }
+
+        return $reports;
+    }
+
+    /**
+     * @return array{\DateTimeImmutable, \DateTimeImmutable}
+     */
+    private static function bounds(\DatePeriod $period): array
+    {
+        $start = \DateTimeImmutable::createFromInterface($period->getStartDate());
+        $end = $period->getEndDate();
+
+        return [$start, null === $end ? $start->modify('+7 days') : \DateTimeImmutable::createFromInterface($end)];
     }
 
     /**

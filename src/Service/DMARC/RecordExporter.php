@@ -6,6 +6,7 @@ namespace App\Service\DMARC;
 
 use App\DTO\Input\Common\Pagination;
 use App\Entity\DMARC\ReportRecord;
+use App\Helper\Export;
 use App\Repository\DMARC\ReportRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Doctrine\Types\UuidType;
@@ -173,8 +174,6 @@ final readonly class RecordExporter
 
     private static function csvCell(mixed $value): string
     {
-        $cell = null === $value ? '' : (string) $value;
-
-        return '' !== $cell && in_array($cell[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$cell : $cell;
+        return Export::csvCell($value);
     }
 }

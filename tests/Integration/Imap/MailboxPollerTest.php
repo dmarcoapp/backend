@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Imap;
 
 use App\DTO\Input\Intake\MailboxInput;
+use App\Entity\DMARC\FailureReport;
 use App\Entity\Email\Email;
 use App\Entity\Intake\Mailbox;
 use App\Entity\Intake\MailboxLogEntry;
 use App\Entity\Notification\Notification;
+use App\Entity\TLS\TlsReport;
 use App\Enum\Email\ReportSource;
 use App\Enum\Notification\NotificationEvent;
 use App\Repository\Intake\MailboxRepository;
@@ -169,6 +171,41 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
         self::assertSame([NotificationEvent::MAILBOX_FAILING, NotificationEvent::MAILBOX_RECOVERED], $this->notificationEvents());
     }
 
+    public function testStoresATlsReportAndAFailureReport(): void
+    {
+        $this->append($this->reportEmail(
+            'tls',
+            (string) gzencode($this->tlsReportJson()),
+            'application/tlsrpt+gzip',
+            'google.com!example.com!1700000000!1700086399!001.json.gz',
+        ));
+        $this->append($this->failureReportEmail());
+        $mailbox = $this->mailbox();
+
+        $result = $this->poller()->poll($mailbox);
+
+        self::assertNull($result->error);
+        self::assertSame(2, $result->imported);
+        self::assertSame(0, $result->skipped);
+
+        $tls = $this->entityManager->getRepository(TlsReport::class)->findAll();
+        self::assertCount(1, $tls);
+        self::assertSame(ReportSource::MAILBOX, $tls[0]->getSource());
+        self::assertSame($mailbox->getId()->toRfc4122(), $tls[0]->getMailbox()?->getId()->toRfc4122());
+        self::assertSame(3, $tls[0]->getFailedSessions());
+
+        $failures = $this->entityManager->getRepository(FailureReport::class)->findAll();
+        self::assertCount(1, $failures);
+        self::assertSame('example.com', $failures[0]->getReportedDomain());
+        self::assertSame('192.0.2.25', $failures[0]->getSourceIp());
+
+        // Neither became an aggregate report.
+        self::assertSame([], $this->entityManager->getRepository(Email::class)->findAll());
+        $messages = $this->messages('INBOX');
+        self::assertTrue($messages['report-tls']->isSeen());
+        self::assertTrue($messages['ruf']->isSeen());
+    }
+
     public function testATestSeesTheFolders(): void
     {
         $result = self::getContainer()->get(MailboxTester::class)->test($this->mailbox());
@@ -279,6 +316,57 @@ final class MailboxPollerTest extends ApiIntegrationTestCase
             'Content-Transfer-Encoding: base64',
             '',
             $encoded.'--part--',
+            '',
+        ]);
+    }
+
+    private function tlsReportJson(): string
+    {
+        return (string) json_encode([
+            'organization-name' => 'Google Inc.',
+            'date-range' => ['start-datetime' => '2023-11-14T00:00:00Z', 'end-datetime' => '2023-11-14T23:59:59Z'],
+            'contact-info' => 'smtp-tls-reporting@google.com',
+            'report-id' => 'imap-tls-'.$this->username,
+            'policies' => [[
+                'policy' => ['policy-type' => 'sts', 'policy-domain' => 'example.com', 'mx-host' => ['mx.example.com']],
+                'summary' => ['total-successful-session-count' => 40, 'total-failure-session-count' => 3],
+                'failure-details' => [['result-type' => 'certificate-expired', 'sending-mta-ip' => '209.85.220.41', 'failed-session-count' => 3]],
+            ]],
+        ]);
+    }
+
+    private function failureReportEmail(): string
+    {
+        return implode("\r\n", [
+            'From: DMARC <dmarc-ruf@receiver.example>',
+            'To: dmarc@example.test',
+            'Subject: ruf',
+            'Message-ID: <ruf-'.bin2hex(random_bytes(4)).'@receiver.example>',
+            'Date: '.date(DATE_RFC2822),
+            'MIME-Version: 1.0',
+            'Content-Type: multipart/report; report-type=feedback-report; boundary="r"',
+            '',
+            '--r',
+            'Content-Type: text/plain',
+            '',
+            'A message from example.com failed DMARC.',
+            '--r',
+            'Content-Type: message/feedback-report',
+            '',
+            'Feedback-Type: auth-failure',
+            'Version: 1',
+            'Source-IP: 192.0.2.25',
+            'Reported-Domain: example.com',
+            'Auth-Failure: dmarc',
+            '',
+            '--r',
+            'Content-Type: message/rfc822',
+            '',
+            'From: someone@example.com',
+            'Subject: Hello',
+            '',
+            'Hello.',
+            '--r--',
             '',
         ]);
     }

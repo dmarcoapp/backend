@@ -28,6 +28,13 @@ security:
             pattern: ^/v1/intake
             security: false
 
+        # Prometheus scrapes the metrics with a metrics token of its own in the
+        # Authorization header, which the JWT authenticator would refuse. The
+        # controller checks the token.
+        metrics:
+            pattern: ^/v1/metrics$
+            security: false
+
         # AI assistants sign in to the MCP endpoint with an MCP token or an
         # OAuth access token, which only open this endpoint. The controller
         # checks them. OAuth clients register, get tokens and read metadata
@@ -52,6 +59,7 @@ security:
         - { path: ^/v1/auth/token_refresh, roles: PUBLIC_ACCESS }
         - { path: ^/v1/webhook,            roles: PUBLIC_ACCESS }
         - { path: ^/v1/intake,             roles: PUBLIC_ACCESS }
+        - { path: ^/v1/metrics$,           roles: PUBLIC_ACCESS }
         - { path: ^/v1/mcp$,               roles: PUBLIC_ACCESS }
         - { path: '^/v1/oauth/(register|token)$', roles: PUBLIC_ACCESS }
         - { path: ^/\.well-known/oauth-,  roles: PUBLIC_ACCESS }

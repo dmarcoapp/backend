@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Api;
 
 use App\Entity\DMARC\Domain;
+use App\Entity\DMARC\FailureReport;
 use App\Entity\DMARC\Report;
 use App\Entity\DMARC\ReportRecord;
 use App\Entity\Email\Email;
+use App\Entity\TLS\TlsReport;
+use App\Entity\TLS\TlsReportPolicy;
 use App\Entity\User\User;
 use App\Service\User\TwoFactor\TwoFactorService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -47,6 +50,11 @@ abstract class ApiIntegrationTestCase extends ApiTestCase
         parent::setUp();
 
         $this->entityManager = self::getContainer()->get('doctrine')->getManager();
+
+        // The two-factor limiter keeps its count on disk in the tests, so that
+        // it outlives the kernel reboot between two requests. Without this, a
+        // test would start where the last one, or the last run, left off.
+        self::getContainer()->get('two_factor_rate_limiter_pool')->clear();
     }
 
     protected function createAccount(string $email, string $password, string $name = 'Test User'): User
@@ -82,7 +90,7 @@ abstract class ApiIntegrationTestCase extends ApiTestCase
      */
     protected function removeReportData(): void
     {
-        foreach ([ReportRecord::class, Report::class, Email::class, Domain::class] as $entityClass) {
+        foreach ([ReportRecord::class, Report::class, Email::class, Domain::class, TlsReportPolicy::class, TlsReport::class, FailureReport::class] as $entityClass) {
             $this->entityManager->createQuery('DELETE FROM '.$entityClass)->execute();
         }
         $this->entityManager->clear();

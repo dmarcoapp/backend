@@ -137,7 +137,7 @@ final class ReportIngestorTest extends TestCase
             fromAddress: $from,
             toAddress: 'reports@example.com',
             filename: $filename,
-            xml: $xml,
+            content: $xml,
         );
     }
 }

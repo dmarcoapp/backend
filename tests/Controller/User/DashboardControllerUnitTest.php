@@ -8,7 +8,9 @@ use App\Controller\User\DashboardController;
 use App\DTO\Input\DMARC\DashboardSettings;
 use App\DTO\Output\User\Dashboard;
 use App\Repository\DMARC\DomainRepository;
+use App\Repository\DMARC\FailureReportRepository;
 use App\Repository\DMARC\ReportRepository;
+use App\Repository\TLS\TlsReportRepository;
 use App\Service\User\DashboardMetricsProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -67,7 +69,14 @@ final class DashboardControllerUnitTest extends TestCase
         $domainRepository->method('getNewDomainCount')->willReturn(0);
         $domainRepository->method('getNewDomains')->willReturn([]);
 
-        $metrics = new DashboardMetricsProvider($reportRepository, $domainRepository);
+        $tlsReportRepository = $this->createStub(TlsReportRepository::class);
+        $tlsReportRepository->method('getSessionTotals')->willReturn(['successful' => 0, 'failed' => 0]);
+        $tlsReportRepository->method('getSessionsByDomain')->willReturn([]);
+        $failureReportRepository = $this->createStub(FailureReportRepository::class);
+        $failureReportRepository->method('countReceivedBetween')->willReturn(0);
+        $failureReportRepository->method('countByDomain')->willReturn([]);
+
+        $metrics = new DashboardMetricsProvider($reportRepository, $domainRepository, $tlsReportRepository, $failureReportRepository);
 
         $cache = $this->createMock(CacheInterface::class);
         $cache

@@ -161,6 +161,31 @@ YOUR DOMAINS
 {% endif %}
 
 {% endif %}
+{% if overview.hasTlsReports or overview.failureReportCount > 0 %}
+TLS AND FAILURE REPORTS
+
+{% if overview.hasTlsReports %}
+{% set tls_total = overview.tlsSuccessfulSessions + overview.tlsFailedSessions %}
+{% set tls_failing = overview.tlsDomainsWithFailures %}
+{% if tls_failing is empty %}
+Mail servers that sent to your domains set up an encrypted connection in all {{ weekly.count(tls_total, 'session', 'sessions') }} they reported.
+{% else %}
+Mail servers that sent to your domains could not set up an encrypted connection in {{ overview.tlsFailedSessions|number_format }} of {{ weekly.count(tls_total, 'session', 'sessions') }} they reported.
+{% for domain in tls_failing|slice(0, 5) %}
+  {{ domain.domain }}: {{ domain.failedSessions|number_format }} of {{ (domain.successfulSessions + domain.failedSessions)|number_format }} failed
+{% endfor %}
+{% if tls_failing|length > 5 %}
+  And {{ tls_failing|length - 5 }} more in the TLS reports.
+{% endif %}
+{% endif %}
+{% endif %}
+{% if overview.failureReportCount > 0 %}
+{% set failure_domains = overview.failureReports|slice(0, 5)|map(r => (r.domain ?? 'unknown domain') ~ ' (' ~ r.count|number_format ~ ')') %}
+{{ weekly.count(overview.failureReportCount, 'failure report', 'failure reports') }} arrived, each about a single message that failed DMARC: {{ failure_domains|join(', ') }}{{ overview.failureReports|length > 5 ? ', and others' : '' }}.
+Failure reports: {{ frontend_url }}/failure-reports
+{% endif %}
+
+{% endif %}
 {% set focus = attention|length == 1 ? attention|first : null %}
 {% if focus and focus.domainId %}
 Review {{ focus.domain }}: {{ frontend_url }}/domains/{{ focus.domainId }}

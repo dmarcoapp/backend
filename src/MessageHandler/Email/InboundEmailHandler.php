@@ -109,7 +109,7 @@ final readonly class InboundEmailHandler
             fromAddress: $from,
             toAddress: $toAddress,
             filename: $attachmentFilename,
-            xml: $xmlContent,
+            content: $xmlContent,
         ));
     }
 }

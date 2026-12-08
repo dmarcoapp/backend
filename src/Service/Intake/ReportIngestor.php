@@ -63,7 +63,7 @@ final readonly class ReportIngestor
             ->setMessageId($messageId)
             ->setAttachmentFilename(self::xmlFilename($report->filename))
             ->setAttachmentContentType('application/xml')
-            ->setAttachmentContent(ReportXmlEncoding::toUtf8($report->xml))
+            ->setAttachmentContent(ReportXmlEncoding::toUtf8($report->content))
             ->setSource($report->source)
             ->setMailbox($report->mailbox, $report->imapUid)
             ->setApiKey($report->apiKey)

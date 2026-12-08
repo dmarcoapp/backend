@@ -9,10 +9,14 @@ use App\Entity\Intake\MailboxLogEntry;
 use App\Enum\Email\ReportSource;
 use App\Enum\Intake\AfterImport;
 use App\Enum\Notification\NotificationEvent;
+use App\Service\DMARC\FailureReportIngestor;
+use App\Service\DMARC\FailureReportReader;
 use App\Service\DMARC\ReportXMLProcessor;
 use App\Service\Notification\NotificationFactory;
 use App\Service\Notification\Notifier;
 use App\Service\Security\UnreadableSecretException;
+use App\Service\TLS\TlsReportIngestor;
+use App\Service\TLS\TlsReportParser;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\Mailbox as ImapMailbox;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -49,6 +53,8 @@ final readonly class MailboxPoller
         private ReportArchiveExtractor $extractor,
         private ReportXMLProcessor $xmlProcessor,
         private ReportIngestor $ingestor,
+        private TlsReportIngestor $tlsIngestor,
+        private FailureReportIngestor $failureIngestor,
         private EntityManagerInterface $entityManager,
         private LockFactory $lockFactory,
         private LoggerInterface $logger,
@@ -200,10 +206,19 @@ final readonly class MailboxPoller
         }
 
         try {
-            $attachments = ReportAttachmentFinder::find($message);
+            // A failure report holds the message that failed, which may have
+            // attachments of its own, so it is looked for first.
+            $failureReport = FailureReportReader::find($message);
+            $attachments = null === $failureReport ? ReportAttachmentFinder::find($message) : [];
         } catch (\Throwable $e) {
             $this->logger->info('A message in a mailbox could not be parsed.', ['exception' => $e, 'uid' => $uid]);
             $this->skip($mailbox, $result, $uid, 'Skipped a message that could not be read.');
+
+            return;
+        }
+
+        if (null !== $failureReport) {
+            $this->finish($client, $message, $mailbox, $result, $uid, $this->failureIngestor->ingest($failureReport, ReportSource::MAILBOX, $mailbox));
 
             return;
         }
@@ -224,33 +239,42 @@ final readonly class MailboxPoller
         ['attachment' => $attachment, 'message' => $carrier] = $attachments[0];
 
         try {
-            $xml = $this->extractor->extract($attachment->contents());
+            $content = $this->extractor->extract($attachment->contents());
         } catch (ReportArchiveException $e) {
             $this->skip($mailbox, $result, $uid, 'Skipped an attachment: '.$e->getMessage());
 
             return;
         }
 
-        $problem = $this->xmlProcessor->problem($xml);
+        $isTlsReport = ReportArchiveExtractor::isJson($content);
+        $problem = $isTlsReport ? TlsReportParser::problem($content) : $this->xmlProcessor->problem($content);
         if (null !== $problem) {
-            $this->skip($mailbox, $result, $uid, 'Skipped an attachment that is not a readable DMARC aggregate report: '.$problem);
+            $this->skip($mailbox, $result, $uid, $isTlsReport
+                ? 'Skipped an attachment that is not a readable SMTP TLS report: '.$problem
+                : 'Skipped an attachment that is not a readable DMARC aggregate report: '.$problem);
 
             return;
         }
 
-        $outcome = $this->ingestor->ingest(new IncomingReport(
+        $incoming = new IncomingReport(
             source: ReportSource::MAILBOX,
             // A forwarded report is known by the reporter's own message, so a
             // copy that also arrived directly is recognized.
-            messageId: $carrier->messageId() ?? $message->messageId() ?? sprintf('<imap-%s-%d-%d@dmarco>', $mailbox->getId()->toRfc4122(), $uidValidity, $uid),
+            messageId: $carrier->messageId() ?? $message->messageId() ?? $this->fallbackMessageId($mailbox, $uidValidity, $uid),
             fromAddress: $carrier->from()?->email() ?? $message->from()?->email() ?? 'unknown',
             toAddress: $mailbox->getReportAddress() ?? ($message->to()[0] ?? null)?->email() ?? $mailbox->getUsername(),
-            filename: $attachment->filename() ?? 'report.xml',
-            xml: $xml,
+            filename: $attachment->filename() ?? ($isTlsReport ? 'report.json' : 'report.xml'),
+            content: $content,
             mailbox: $mailbox,
             imapUid: $uid,
-        ));
+        );
+        $outcome = $isTlsReport ? $this->tlsIngestor->ingest($incoming) : $this->ingestor->ingest($incoming);
 
+        $this->finish($client, $message, $mailbox, $result, $uid, $outcome);
+    }
+
+    private function finish(ImapMailbox $client, MessageInterface $message, Mailbox $mailbox, PollResult $result, int $uid, IngestOutcome $outcome): void
+    {
         match ($outcome) {
             IngestOutcome::ACCEPTED => ++$result->imported,
             IngestOutcome::ALREADY_RECEIVED => ++$result->alreadyReceived,
@@ -261,6 +285,11 @@ final readonly class MailboxPoller
         if (IngestOutcome::BLOCKED !== $outcome) {
             $this->afterImport($client, $message, $mailbox);
         }
+    }
+
+    private function fallbackMessageId(Mailbox $mailbox, int $uidValidity, int $uid): string
+    {
+        return sprintf('<imap-%s-%d-%d@dmarco>', $mailbox->getId()->toRfc4122(), $uidValidity, $uid);
     }
 
     private function afterImport(ImapMailbox $client, MessageInterface $message, Mailbox $mailbox): void
