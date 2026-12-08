@@ -16,6 +16,7 @@ final readonly class DMARC
             'aspf' => 'r',
             'pct' => 100,
             'fo' => '0',
+            't' => 'n',
         ];
 
         foreach (explode(';', $record) as $part) {
@@ -33,6 +34,16 @@ final readonly class DMARC
         }
 
         $pct = is_numeric($tags['pct']) ? (int) $tags['pct'] : 100;
+
+        // RFC 9989's test mode: receivers apply a policy one step milder,
+        // quarantine for p=reject and none for p=quarantine.
+        if ('y' === $tags['t']) {
+            $tags['p'] = match ($tags['p']) {
+                'reject' => 'quarantine',
+                'quarantine' => 'none',
+                default => $tags['p'],
+            };
+        }
 
         if ('reject' === $tags['p'] && 100 === $pct) { // TODO && $tags['adkim'] === 's' && $tags['aspf'] === 's'
             return ProtectionLevel::STRONG;

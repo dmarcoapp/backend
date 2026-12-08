@@ -43,6 +43,14 @@ final class DMARCTest extends TestCase
         self::assertSame(ProtectionLevel::STRONG, DMARC::dmarcProtectionLevel($record));
     }
 
+    public function testDmarcProtectionLevelInTestModeIsOneStepMilder(): void
+    {
+        self::assertSame(ProtectionLevel::MODERATE, DMARC::dmarcProtectionLevel('v=DMARC1; p=reject; t=y'));
+        self::assertSame(ProtectionLevel::WEAK, DMARC::dmarcProtectionLevel('v=DMARC1; p=quarantine; t=y'));
+        self::assertSame(ProtectionLevel::STRONG, DMARC::dmarcProtectionLevel('v=DMARC1; p=reject; t=n'));
+        self::assertSame(ProtectionLevel::MODERATE, DMARC::dmarcProtectionLevel('v=DMARC1; p=REJECT; T=Y'));
+    }
+
     public function testCheckConfigurationMatchesNormalizedEmail(): void
     {
         $record = 'v=DMARC1; rua=mailto:report@example.com, mailto:other@example.com';
