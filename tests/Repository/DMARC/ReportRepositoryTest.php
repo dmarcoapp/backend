@@ -176,6 +176,47 @@ final class ReportRepositoryTest extends ApiIntegrationTestCase
         self::assertSame([], $repository->getOffendersInDatePeriod($secondWeek));
     }
 
+    public function testTheDailyChartsSpreadAReportOfSeveralDaysOverThem(): void
+    {
+        $repository = self::getContainer()->get(ReportRepository::class);
+        $utc = new \DateTimeZone('UTC');
+
+        // Three days, ten messages, all quarantined.
+        $report = $this->createReport(
+            domain: 'example.com',
+            begin: new \DateTimeImmutable('2024-01-05 00:00:00', $utc),
+            end: new \DateTimeImmutable('2024-01-07 23:59:59', $utc),
+            reportingOrganization: 'Reporter',
+            sumCount: 10,
+            createdAt: new \DateTimeImmutable('2024-01-08 06:00:00', $utc),
+        );
+        $this->addReportRecord($report, DispositionType::QUARANTINE);
+        $report->getRecords()->first()->setCount(10);
+        $this->entityManager->flush();
+
+        $period = new \DatePeriod(new \DateTimeImmutable('2024-01-06 00:00:00', $utc), new \DateInterval('P1D'), new \DateTimeImmutable('2024-01-09 00:00:00', $utc));
+
+        $expected = ['2024-01-06' => 3, '2024-01-07' => 3, '2024-01-08' => 0];
+        self::assertSame($expected, $repository->getMessageCountByDate($period));
+        self::assertSame($expected, $repository->getThreatCountByDate($period));
+        // The totals still count the report in the period it begins in.
+        self::assertSame(0, $repository->getSumCountInDatePeriod($period));
+    }
+
+    public function testAReportOfADayOrSoCoversOneDay(): void
+    {
+        $utc = new \DateTimeZone('UTC');
+        $begin = new \DateTimeImmutable('2024-01-07 22:00:00', $utc);
+
+        self::assertSame(1, ReportRepository::daysCovered($begin, $begin->modify('+24 hours')));
+        self::assertSame(1, ReportRepository::daysCovered($begin, $begin->modify('+35 hours')));
+        self::assertSame(2, ReportRepository::daysCovered($begin, $begin->modify('+47 hours')));
+        self::assertSame(7, ReportRepository::daysCovered($begin, $begin->modify('+7 days -1 second')));
+        self::assertSame(1, ReportRepository::daysCovered($begin, $begin->modify('-1 day')));
+        self::assertSame(1, ReportRepository::daysCovered($begin, $begin->modify('+400 days')));
+        self::assertSame(1, ReportRepository::daysCovered($begin, null));
+    }
+
     public function testWeeklyQueriesCountMessagesByOutcome(): void
     {
         $repository = self::getContainer()->get(ReportRepository::class);

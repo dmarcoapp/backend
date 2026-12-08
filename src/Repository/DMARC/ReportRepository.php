@@ -44,6 +44,9 @@ class ReportRepository extends ServiceEntityRepository
     // put it on. Reports do not all run midnight to midnight UTC, and one
     // that crosses the end of a period is still counted, once.
 
+    /** A report longer than this is counted on the day it begins. */
+    private const int MAX_SPREAD_DAYS = 31;
+
     // DQL condition of a record that passed DMARC: aligned on DKIM or on SPF.
     // Needs the parameters createRecordsInPeriodQueryBuilder() sets.
     private const string ALIGNED = 'rr.dkimAlign = :dkimPass OR rr.spfAlign = :spfPass';
@@ -476,65 +479,67 @@ class ReportRepository extends ServiceEntityRepository
         }
     }
 
+    /**
+     * Messages by day, for the dashboard's chart. A report of a day or less
+     * counts on the day it begins, as everywhere else; a longer one is
+     * spread evenly over the days it covers.
+     *
+     * @return array<string, int>
+     */
     public function getMessageCountByDate(\DatePeriod $period): array
     {
-        $results = [];
-        foreach ($period as $date) {
-            $key = $date->format('Y-m-d');
-            $results[$key] = 0;
-        }
-
-        $qb = $this->createQueryBuilder('r');
-
-        $qb->select('r.beginDate AS date', 'r.sumCount AS cnt')
+        $rows = $this->createQueryBuilder('r')
+            ->select('r.beginDate AS begin', 'r.endDate AS end', 'r.sumCount AS cnt')
             ->where('r.beginDate >= :start')
             ->andWhere('r.beginDate < :end')
-            ->setParameter('start', $period->getStartDate()->format('Y-m-d 00:00:00'))
+            ->setParameter('start', self::spreadWindowStart($period)->format('Y-m-d H:i:s'))
             ->setParameter('end', $period->getEndDate()->format('Y-m-d H:i:s'))
+            ->getQuery()
+            ->getArrayResult()
         ;
 
-        $dbResults = $qb->getQuery()->getArrayResult();
-
-        foreach ($dbResults as $row) {
-            $key = $row['date']->format('Y-m-d');
-            if (isset($results[$key])) {
-                $results[$key] += (int) $row['cnt'];
-            }
-        }
-
-        return $results;
+        return self::countByDay($period, $rows);
     }
 
+    /**
+     * Messages a receiver quarantined or rejected, by day, spread the same
+     * way as getMessageCountByDate().
+     *
+     * @return array<string, int>
+     */
     public function getThreatCountByDate(\DatePeriod $period): array
     {
-        $results = [];
-        foreach ($period as $date) {
-            $key = $date->format('Y-m-d');
-            $results[$key] = 0;
-        }
-
-        $qb = $this->getEntityManager()->createQueryBuilder();
-        $qb->select('r.beginDate AS date', 'rr.count AS cnt')
+        $rows = $this->getEntityManager()->createQueryBuilder()
+            ->select('r.beginDate AS begin', 'r.endDate AS end', 'rr.count AS cnt')
             ->from(ReportRecord::class, 'rr')
             ->join('rr.report', 'r')
             ->andWhere('r.beginDate >= :start')
             ->andWhere('r.beginDate < :end')
             ->andWhere('rr.disposition != :dispositions')
-            ->setParameter('start', $period->getStartDate()->format('Y-m-d 00:00:00'))
+            ->setParameter('start', self::spreadWindowStart($period)->format('Y-m-d H:i:s'))
             ->setParameter('end', $period->getEndDate()->format('Y-m-d H:i:s'))
             ->setParameter('dispositions', DispositionType::NONE->value)
+            ->getQuery()
+            ->getArrayResult()
         ;
 
-        $dbResults = $qb->getQuery()->getArrayResult();
+        return self::countByDay($period, $rows);
+    }
 
-        foreach ($dbResults as $row) {
-            $key = $row['date']->format('Y-m-d');
-            if (isset($results[$key])) {
-                $results[$key] += (int) $row['cnt'];
-            }
+    /**
+     * How many days a report covers: one for a report of up to a day, as
+     * most reporters send, and its length in whole days, rounded, for a
+     * longer one. A date range that makes no sense counts as one day.
+     */
+    public static function daysCovered(\DateTimeInterface $begin, ?\DateTimeInterface $end): int
+    {
+        if (null === $end) {
+            return 1;
         }
 
-        return $results;
+        $days = (int) round(($end->getTimestamp() - $begin->getTimestamp()) / 86400);
+
+        return $days < 1 || $days > self::MAX_SPREAD_DAYS ? 1 : $days;
     }
 
     /**
@@ -742,6 +747,45 @@ class ReportRepository extends ServiceEntityRepository
         }
 
         $this->getEntityManager()->flush();
+    }
+
+    /**
+     * Reports that began this long before a period can still reach into it.
+     */
+    private static function spreadWindowStart(\DatePeriod $period): \DateTimeImmutable
+    {
+        return \DateTimeImmutable::createFromInterface($period->getStartDate())
+            ->setTime(0, 0)
+            ->modify(sprintf('-%d days', self::MAX_SPREAD_DAYS - 1))
+        ;
+    }
+
+    /**
+     * @param list<array{begin: \DateTimeInterface, end: null|\DateTimeInterface, cnt: null|int|string}> $rows
+     *
+     * @return array<string, int>
+     */
+    private static function countByDay(\DatePeriod $period, array $rows): array
+    {
+        $results = [];
+        foreach ($period as $date) {
+            $results[$date->format('Y-m-d')] = 0;
+        }
+
+        foreach ($rows as $row) {
+            $count = (int) $row['cnt'];
+            $days = self::daysCovered($row['begin'], $row['end']);
+            $day = \DateTimeImmutable::createFromInterface($row['begin']);
+            // Whole messages: the first days take the remainder.
+            for ($i = 0; $i < $days; ++$i) {
+                $key = $day->modify(sprintf('+%d days', $i))->format('Y-m-d');
+                if (isset($results[$key])) {
+                    $results[$key] += intdiv($count, $days) + ($i < $count % $days ? 1 : 0);
+                }
+            }
+        }
+
+        return $results;
     }
 
     /**
