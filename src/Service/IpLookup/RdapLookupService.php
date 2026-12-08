@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace App\Service\IpLookup;
 
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Contracts\Cache\CacheInterface;
+use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 final readonly class RdapLookupService implements IpLookupInterface
 {
+    // IANA changes its lists of registries a few times a year.
+    private const int BOOTSTRAP_TTL = 86400;
+
     public function __construct(
         private HttpClientInterface $httpClient,
+        private CacheInterface $ipLookupCachePool = new ArrayAdapter(),
     ) {}
 
     #[\Override]
@@ -21,14 +28,7 @@ final readonly class RdapLookupService implements IpLookupInterface
         }
 
         try {
-            // IANA keeps one list of registries for each address family.
-            $bootstrap = $this->httpClient->request(
-                'GET',
-                str_contains($ip, ':') ? 'https://data.iana.org/rdap/ipv6.json' : 'https://data.iana.org/rdap/ipv4.json',
-                ['timeout' => 5]
-            )->toArray();
-
-            $rdapBase = $this->resolveRdapBase($bootstrap, $ip);
+            $rdapBase = $this->resolveRdapBase($this->bootstrap(str_contains($ip, ':') ? 'ipv6' : 'ipv4'), $ip);
 
             if (!$rdapBase) {
                 return $this->emptyResult();
@@ -51,6 +51,25 @@ final readonly class RdapLookupService implements IpLookupInterface
         } catch (ExceptionInterface $e) {
             throw new IpLookupUnavailableException('The registry could not be asked: '.$e->getMessage(), previous: $e);
         }
+    }
+
+    /**
+     * IANA keeps one list of registries for each address family. A list that
+     * cannot be fetched is not kept, so the next lookup asks again.
+     *
+     * @return array<mixed>
+     */
+    private function bootstrap(string $family): array
+    {
+        return $this->ipLookupCachePool->get('rdap_bootstrap_'.$family, function (ItemInterface $item) use ($family): array {
+            $item->expiresAfter(self::BOOTSTRAP_TTL);
+
+            return $this->httpClient->request(
+                'GET',
+                'https://data.iana.org/rdap/'.$family.'.json',
+                ['timeout' => 5]
+            )->toArray();
+        });
     }
 
     private function emptyResult(): array

@@ -168,4 +168,19 @@ final class RdapLookupServiceTest extends TestCase
         self::assertNull($result['name']);
         self::assertSame('US', $result['country']);
     }
+
+    public function testLookupFetchesTheRegistryListOncePerAddressFamily(): void
+    {
+        $bootstrap = ['services' => [[['192.0.2.0/24'], ['https://rdap.example']]]];
+        $httpClient = new MockHttpClient([
+            new MockResponse(json_encode($bootstrap)),
+            new MockResponse('{"country": "NL"}'),
+            new MockResponse('{"country": "DE"}'),
+        ]);
+        $service = new RdapLookupService($httpClient);
+
+        self::assertSame('NL', $service->lookup('192.0.2.1')['country']);
+        self::assertSame('DE', $service->lookup('192.0.2.2')['country']);
+        self::assertSame(3, $httpClient->getRequestsCount());
+    }
 }
