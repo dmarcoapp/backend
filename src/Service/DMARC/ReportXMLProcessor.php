@@ -28,15 +28,24 @@ use Psr\Log\LoggerInterface;
  * wherever they are, ignores what it does not know, and fills in what the
  * RFCs give a default for. XML with a flaw that leaves the report readable
  * is read with the parser's recovery. A report is refused only when it is
- * not XML, declares a document type, or lacks what tells one report from
- * another (organization, report ID, date range, domain). A record whose
- * source IP or message count cannot be read is left out, and the rest of
- * the report is kept.
+ * not XML, declares a document type, lacks what tells one report from
+ * another (organization, report ID, date range, domain), or has a date
+ * range no report can have. A record whose source IP or message count
+ * cannot be read is left out, and the rest of the report is kept.
  */
 final readonly class ReportXMLProcessor
 {
     /** Report records store the count in a 32-bit column. */
     private const int MAX_COUNT = 2147483647;
+
+    /** The longest date range a report may cover: a year and a day. */
+    private const int MAX_SPAN_SECONDS = 366 * 86400;
+
+    /**
+     * How far ahead of this server's clock a report may begin, for a
+     * reporter whose clock runs fast.
+     */
+    private const int MAX_FUTURE_SECONDS = 2 * 86400;
 
     public function __construct(
         private LoggerInterface $logger,
@@ -223,6 +232,7 @@ final readonly class ReportXMLProcessor
         if (null === $begin || null === $end) {
             throw new ReportXMLException('The report has no readable <date_range>.');
         }
+        $this->checkDateRange($begin, $end);
 
         // Some reporters leave <org_name> empty; the domain of their address
         // names them as well, and the same way in every copy of the report.
@@ -238,6 +248,27 @@ final readonly class ReportXMLProcessor
                 ?? throw new ReportXMLException('The report has no <report_id>.'),
             date_range: new DateRange(begin: $begin, end: $end),
         );
+    }
+
+    /**
+     * A date range no report can have: one that ends before it begins, lasts
+     * longer than a year, or begins in the future. A timestamp in
+     * milliseconds rather than seconds lands thousands of years ahead, and a
+     * report dated there would never leave by retention.
+     *
+     * @throws ReportXMLException
+     */
+    private function checkDateRange(int $begin, int $end): void
+    {
+        if ($end < $begin) {
+            throw new ReportXMLException('The report\'s date range ends before it begins.');
+        }
+        if ($end - $begin > self::MAX_SPAN_SECONDS) {
+            throw new ReportXMLException('The report\'s date range is longer than a year.');
+        }
+        if ($begin > time() + self::MAX_FUTURE_SECONDS) {
+            throw new ReportXMLException('The report\'s date range begins in the future.');
+        }
     }
 
     /**

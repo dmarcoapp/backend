@@ -409,6 +409,44 @@ XML));
         self::assertNull($processor->deserialize($this->validXml())->getRecord()[0]->getIdentifiers()->getEnvelopeFrom());
     }
 
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function impossibleDateRangeProvider(): iterable
+    {
+        yield 'ends before it begins' => [1700086400, 1700000000];
+        yield 'longer than a year' => [1600000000, 1700000000];
+        yield 'in milliseconds' => [1700000000000, 1700086400000];
+        yield 'begins next week' => [time() + 7 * 86400, time() + 8 * 86400];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('impossibleDateRangeProvider')]
+    public function testRefusesADateRangeNoReportCanHave(int $begin, int $end): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $xml = str_replace(
+            ['<begin>1700000000</begin>', '<end>1700086400</end>'],
+            ['<begin>'.$begin.'</begin>', '<end>'.$end.'</end>'],
+            $this->validXml(),
+        );
+
+        self::assertFalse($processor->validate($xml));
+        self::assertStringContainsString('date range', (string) $processor->problem($xml));
+    }
+
+    public function testAcceptsADateRangeThatBeginsWithinTheHourAndEndsTomorrow(): void
+    {
+        $processor = new ReportXMLProcessor(new NullLogger());
+        $begin = time() + 3600;
+        $xml = str_replace(
+            ['<begin>1700000000</begin>', '<end>1700086400</end>'],
+            ['<begin>'.$begin.'</begin>', '<end>'.($begin + 86400).'</end>'],
+            $this->validXml(),
+        );
+
+        self::assertTrue($processor->validate($xml));
+    }
+
     public function testReadsAnRfc9990ReportWithoutItsNamespace(): void
     {
         $processor = new ReportXMLProcessor(new NullLogger());
