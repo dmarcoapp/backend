@@ -26,11 +26,12 @@ use Psr\Log\LoggerInterface;
  * RFC 9990 report without its namespace, upper-case result words. None of
  * that changes what the report says, so the reader takes elements by name
  * wherever they are, ignores what it does not know, and fills in what the
- * RFCs give a default for. A report is refused only when it is not XML,
- * declares a document type, or lacks what tells one report from another
- * (organization, report ID, date range, domain). A record whose source IP
- * or message count cannot be read is left out, and the rest of the report
- * is kept.
+ * RFCs give a default for. XML with a flaw that leaves the report readable
+ * is read with the parser's recovery. A report is refused only when it is
+ * not XML, declares a document type, or lacks what tells one report from
+ * another (organization, report ID, date range, domain). A record whose
+ * source IP or message count cannot be read is left out, and the rest of
+ * the report is kept.
  */
 final readonly class ReportXMLProcessor
 {
@@ -79,7 +80,12 @@ final readonly class ReportXMLProcessor
     private function read(string $xmlContent): Feedback
     {
         $root = $this->load($xmlContent)->documentElement;
-        if (!$root instanceof \DOMElement || 'feedback' !== $root->localName) {
+        // A report some reporters wrap in an element of their own is the
+        // same report.
+        if ($root instanceof \DOMElement && 'feedback' !== $root->localName) {
+            $root = $root->getElementsByTagNameNS('*', 'feedback')->item(0);
+        }
+        if (!$root instanceof \DOMElement) {
             throw new ReportXMLException('The root element is not <feedback>.');
         }
 
@@ -131,7 +137,30 @@ final readonly class ReportXMLProcessor
         if (1 === preg_match('/<!\s*(DOCTYPE|ENTITY)/i', $xmlContent)) {
             throw new ReportXMLException('The report declares a document type.');
         }
+        if ('' === trim($xmlContent)) {
+            throw new ReportXMLException('The report is not well-formed XML.');
+        }
 
+        $dom = $this->parse($xmlContent, recover: false);
+        if (null === $dom) {
+            // Some reporters send XML with a flaw that leaves what the report
+            // says readable: a byte that is not UTF-8, an address in angle
+            // brackets, an element left open at the end. The parser's
+            // recovery reads such a report, and the checks that follow still
+            // decide whether enough of it is there.
+            $dom = $this->parse($this->repair($xmlContent), recover: true)
+                ?? throw new ReportXMLException('The report is not well-formed XML.');
+            $this->logger->info('A report that is not well-formed XML was read with the parser\'s recovery.');
+        }
+        if (null !== $dom->doctype) {
+            throw new ReportXMLException('The report declares a document type.');
+        }
+
+        return $dom;
+    }
+
+    private function parse(string $xmlContent, bool $recover): ?\DOMDocument
+    {
         $prevInternalErrors = libxml_use_internal_errors(true);
         $prevEntityLoader = libxml_get_external_entity_loader();
 
@@ -143,14 +172,12 @@ final readonly class ReportXMLProcessor
             $dom = new \DOMDocument();
             $dom->resolveExternals = false;
             $dom->substituteEntities = false;
-            $dom->recover = false;
+            $dom->recover = $recover;
             $dom->preserveWhiteSpace = false;
 
-            if ('' === trim($xmlContent) || false === $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_COMPACT)) {
-                throw new ReportXMLException('The report is not well-formed XML.');
-            }
-            if (null !== $dom->doctype) {
-                throw new ReportXMLException('The report declares a document type.');
+            $options = LIBXML_NONET | LIBXML_COMPACT | ($recover ? LIBXML_RECOVER : 0);
+            if (false === @$dom->loadXML($xmlContent, $options) || null === $dom->documentElement) {
+                return null;
             }
 
             return $dom;
@@ -159,6 +186,23 @@ final readonly class ReportXMLProcessor
             libxml_use_internal_errors($prevInternalErrors);
             libxml_set_external_entity_loader($prevEntityLoader);
         }
+    }
+
+    /**
+     * Mends what the parser's recovery would read wrong.
+     */
+    private function repair(string $xmlContent): string
+    {
+        // A byte that is not UTF-8, in a document that declares UTF-8 or no
+        // encoding, which means UTF-8, becomes a question mark.
+        $declared = preg_match('/^\s*<\?xml[^>]*encoding\s*=\s*["\']([^"\']+)/i', $xmlContent, $matches) ? strtolower($matches[1]) : 'utf-8';
+        if (in_array($declared, ['utf-8', 'utf8'], true) && !mb_check_encoding($xmlContent, 'UTF-8')) {
+            $xmlContent = mb_scrub($xmlContent, 'UTF-8');
+        }
+
+        // <email><dmarc@example.com></email>: an address written as in a
+        // mail header.
+        return (string) preg_replace('~<email>\s*<([^<>\s]+@[^<>\s]+)>\s*</email>~i', '<email>$1</email>', $xmlContent);
     }
 
     /**

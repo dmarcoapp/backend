@@ -509,6 +509,53 @@ XML))->getRecord()[0]->getAuthResults()->getSpf();
         );
     }
 
+    public function testReadsAReportWithAByteThatIsNotUtf8(): void
+    {
+        $feedback = new ReportXMLProcessor(new NullLogger())
+            ->deserialize(str_replace('<org_name>Example</org_name>', "<org_name>Ex\xE1mple</org_name>", $this->validXml()));
+
+        self::assertSame('Ex?mple', $feedback->getReportMetadata()->getOrgName());
+        self::assertCount(1, $feedback->getRecord());
+    }
+
+    public function testReadsAnAddressWrittenInAngleBrackets(): void
+    {
+        $feedback = new ReportXMLProcessor(new NullLogger())
+            ->deserialize(str_replace('<email>org@example.com</email>', '<email><org@example.com></email>', $this->validXml()));
+
+        self::assertSame('org@example.com', $feedback->getReportMetadata()->getEmail());
+        self::assertSame('example.com', $feedback->getPolicyPublished()->getDomain());
+    }
+
+    public function testReadsAReportInsideAnElementLeftOpen(): void
+    {
+        $xml = str_replace(
+            '<feedback>',
+            '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><feedback>',
+            $this->validXml(),
+        );
+        $feedback = new ReportXMLProcessor(new NullLogger())->deserialize($xml);
+
+        self::assertSame('test-report', $feedback->getReportMetadata()->getReportId());
+        self::assertCount(1, $feedback->getRecord());
+    }
+
+    public function testLogsAReportReadWithTheParsersRecovery(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('info');
+
+        new ReportXMLProcessor($logger)
+            ->deserialize(str_replace('<email>org@example.com</email>', '<email><org@example.com></email>', $this->validXml()));
+    }
+
+    public function testRefusesADocumentTypeEvenInABrokenReport(): void
+    {
+        $xml = str_replace('<feedback>', "<!DOCTYPE feedback>\n<feedback><broken", $this->validXml());
+
+        self::assertFalse(new ReportXMLProcessor(new NullLogger())->validate($xml));
+    }
+
     /**
      * @return iterable<string, array{string, string}>
      */
