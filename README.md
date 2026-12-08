@@ -61,6 +61,8 @@ Services in the Docker stack:
 - DMARC aggregate reports read under RFC 7489 and RFC 9990, tolerant of the
   ways reporters stray from the schemas; a record without a readable source IP
   or count is left out, and the rest of the report is kept
+- A report read from XML that is not well-formed is marked, and a later copy
+  of it with more records takes its place
 - Async processing of reports, report records, domains, and source IP data
 - REST API under `/v1`, with OpenAPI documentation at `/v1/doc`
 - An MCP endpoint for AI assistants, off until switched on, with read-only or

@@ -118,6 +118,7 @@ final readonly class ProcessReportHandler
             ->setPPolicy(DispositionType::tryFrom($pPolicy) ?? DispositionType::UNKNOWN)
             ->setSpPolicy(!empty($policyPublishedDTO->getSp()) ? DispositionType::tryFrom($policyPublishedDTO->getSp()) : null)
             ->setPctPolicy($policyPublishedDTO->getPct())
+            ->setRecovered($feedbackDTO->isRecovered())
             ->setNpPolicy(!empty($policyPublishedDTO->getNp()) ? DispositionType::tryFrom($policyPublishedDTO->getNp()) : null)
         ;
 

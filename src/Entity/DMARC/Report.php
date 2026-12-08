@@ -101,6 +101,13 @@ class Report implements EntityInterface, FilterableInterface, SortableInterface
     #[ORM\Column(nullable: true)]
     private ?bool $isVerified = null;
 
+    /**
+     * Read from XML that is not well-formed. Such a report may be cut off,
+     * so a later copy of it with more records takes its place.
+     */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $recovered = false;
+
     public function __construct()
     {
         $this->records = new ArrayCollection();
@@ -423,6 +430,18 @@ class Report implements EntityInterface, FilterableInterface, SortableInterface
     public function setIsVerified(?bool $isVerified): static
     {
         $this->isVerified = $isVerified;
+
+        return $this;
+    }
+
+    public function isRecovered(): bool
+    {
+        return $this->recovered;
+    }
+
+    public function setRecovered(bool $recovered): static
+    {
+        $this->recovered = $recovered;
 
         return $this;
     }

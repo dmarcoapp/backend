@@ -52,6 +52,7 @@ final readonly class ReportEntityToApiMapper implements MapperInterface
         $dto->reportingOrganizationExtraContact = $entity->getReportingOrganizationExtraContact();
         $dto->reportId = $entity->getReportId();
         $dto->isVerified = $entity->isVerified();
+        $dto->recovered = $entity->isRecovered();
         $dto->beginDate = $entity->getBeginDate();
         $dto->endDate = $entity->getEndDate();
         $dto->domain = $entity->getDomain();

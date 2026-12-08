@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MessageHandler\Email;
 
+use App\DTO\Input\DMARC\ReportXML\Feedback;
 use App\DTO\Input\DMARC\ReportXML\ReportMetadata;
 use App\Entity\DMARC\Domain;
 use App\Entity\DMARC\Report;
@@ -137,14 +138,30 @@ final readonly class ProcessEmailHandler
                 'reportingOrganization' => $metadata->getOrgName(),
             ]);
             if (null !== $copyOf && $copyOf->getEmail() !== $email) {
-                $this->logger->info('Report already received, dropping the copy.', [
+                if (!$this->isMoreComplete($feedback, $copyOf)) {
+                    $this->logger->info('Report already received, dropping the copy.', [
+                        'emailId' => $emailId->toRfc4122(),
+                        'reportId' => $copyOf->getId()?->toRfc4122(),
+                    ]);
+                    $this->entityManager->remove($email);
+                    $this->entityManager->flush();
+
+                    return;
+                }
+
+                // The report stored first was read from broken XML and may
+                // have been cut off. This copy holds more of it, so it takes
+                // the stored one's place, records and all.
+                $this->logger->info('Report already received from broken XML, replacing it with a more complete copy.', [
                     'emailId' => $emailId->toRfc4122(),
                     'reportId' => $copyOf->getId()?->toRfc4122(),
                 ]);
-                $this->entityManager->remove($email);
+                $storedEmail = $copyOf->getEmail();
+                $this->entityManager->remove($copyOf);
+                if (null !== $storedEmail) {
+                    $this->entityManager->remove($storedEmail);
+                }
                 $this->entityManager->flush();
-
-                return;
             }
 
             $domain = $this->domainRepository->findOneByName($reportDomain);
@@ -154,7 +171,7 @@ final readonly class ProcessEmailHandler
             }
             $domain->recordReportReceived($email->getCreatedAt() ?? new \DateTimeImmutable());
 
-            $report = $this->createReportForEmail($email, $xmlContent, $metadata, $reportDomain, $beginDate);
+            $report = $this->createReportForEmail($email, $xmlContent, $metadata, $reportDomain, $beginDate, $feedback->isRecovered());
         } finally {
             $this->unlockDomain($reportDomain);
         }
@@ -175,6 +192,7 @@ final readonly class ProcessEmailHandler
         ReportMetadata $metadata,
         string $reportDomain,
         \DateTimeImmutable $beginDate,
+        bool $recovered,
     ): Report {
         $report = $this->reportRepository->findOneBy(['email' => $email]);
         if (!$report) {
@@ -192,6 +210,7 @@ final readonly class ProcessEmailHandler
             ->setReportId($metadata->getReportId())
             ->setDomain($reportDomain)
             ->setBeginDate($beginDate)
+            ->setRecovered($recovered)
         ;
         // The report holds the XML from here on, so the email lets go of its copy.
         $email->setAttachmentContent(null);
@@ -199,6 +218,28 @@ final readonly class ProcessEmailHandler
         $this->entityManager->flush();
 
         return $report;
+    }
+
+    /**
+     * Whether a copy of a stored report holds more of it: the stored one was
+     * read from broken XML, and the copy is whole or has more records.
+     */
+    private function isMoreComplete(Feedback $copy, Report $stored): bool
+    {
+        if (!$stored->isRecovered()) {
+            return false;
+        }
+        if (!$copy->isRecovered()) {
+            return true;
+        }
+
+        try {
+            $storedRecords = count($this->reportXMLProcessor->deserialize($stored->getRawXML() ?? '')->getRecord());
+        } catch (ReportXMLException) {
+            $storedRecords = 0;
+        }
+
+        return count($copy->getRecord()) > $storedRecords;
     }
 
     private function lockDomain(string $domain): void

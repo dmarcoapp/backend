@@ -79,7 +79,8 @@ final readonly class ReportXMLProcessor
      */
     private function read(string $xmlContent): Feedback
     {
-        $root = $this->load($xmlContent)->documentElement;
+        [$dom, $recovered] = $this->load($xmlContent);
+        $root = $dom->documentElement;
         // A report some reporters wrap in an element of their own is the
         // same report.
         if ($root instanceof \DOMElement && 'feedback' !== $root->localName) {
@@ -123,13 +124,18 @@ final readonly class ReportXMLProcessor
             report_metadata: $metadata,
             policy_published: $policy,
             record: $records,
+            recovered: $recovered,
         );
     }
 
     /**
+     * The document, and whether the parser's recovery had to read it.
+     *
+     * @return array{\DOMDocument, bool}
+     *
      * @throws ReportXMLException
      */
-    private function load(string $xmlContent): \DOMDocument
+    private function load(string $xmlContent): array
     {
         // A report has no use for a document type, and one is how entity
         // expansion and external entities get in, so it ends the check before
@@ -142,6 +148,7 @@ final readonly class ReportXMLProcessor
         }
 
         $dom = $this->parse($xmlContent, recover: false);
+        $recovered = null === $dom;
         if (null === $dom) {
             // Some reporters send XML with a flaw that leaves what the report
             // says readable: a byte that is not UTF-8, an address in angle
@@ -156,7 +163,7 @@ final readonly class ReportXMLProcessor
             throw new ReportXMLException('The report declares a document type.');
         }
 
-        return $dom;
+        return [$dom, $recovered];
     }
 
     private function parse(string $xmlContent, bool $recover): ?\DOMDocument

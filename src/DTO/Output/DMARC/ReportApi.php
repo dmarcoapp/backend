@@ -20,6 +20,9 @@ final class ReportApi
     public ?string $reportingOrganizationExtraContact;
     public ?string $reportId;
     public ?bool $isVerified;
+
+    /** Read from XML that is not well-formed: records may be missing. */
+    public bool $recovered = false;
     public ?\DateTimeInterface $beginDate;
     public ?\DateTimeInterface $endDate;
     public ?string $domain;

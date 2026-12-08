@@ -11,7 +11,14 @@ final readonly class Feedback
         private PolicyPublished $policy_published,
         /** @var Record[] */
         private array $record = [],
+        /** Read from XML that is not well-formed, so records may be missing. */
+        private bool $recovered = false,
     ) {}
+
+    public function isRecovered(): bool
+    {
+        return $this->recovered;
+    }
 
     public function getReportMetadata(): ReportMetadata
     {
