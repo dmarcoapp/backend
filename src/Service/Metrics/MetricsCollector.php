@@ -73,16 +73,8 @@ final readonly class MetricsCollector
         $output->gauge('dmarco_domains', 'Domains DMARCo has received DMARC reports for.', [[[], $this->count(Domain::class)]]);
         $this->domains($output);
 
-        $lastReceived = $this->intakeStatus->lastReceived();
-        if (null !== $lastReceived[IntakeStatus::AGGREGATE]) {
-            $output->gauge(
-                'dmarco_last_report_received_timestamp_seconds',
-                'When the latest DMARC aggregate report was received, as a Unix time. The same as dmarco_report_last_received_timestamp_seconds{type="aggregate"}.',
-                [[[], $lastReceived[IntakeStatus::AGGREGATE]->getTimestamp()]],
-            );
-        }
         $received = [];
-        foreach ($lastReceived as $type => $at) {
+        foreach ($this->intakeStatus->lastReceived() as $type => $at) {
             if (null !== $at) {
                 $received[] = [['type' => $type], $at->getTimestamp()];
             }

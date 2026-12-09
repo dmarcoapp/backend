@@ -347,7 +347,6 @@ week:
 | `dmarco_domain_policy` | `domain`, `policy`, `subdomain_policy` | The DMARC policy the domain publishes; the value is its `pct=` |
 | `dmarco_reports` | `type` | Reports of each type: `aggregate`, `tls`, or `failure` |
 | `dmarco_report_last_received_timestamp_seconds` | `type` | When the latest report of each type arrived |
-| `dmarco_last_report_received_timestamp_seconds` | | The same as `type="aggregate"` above |
 | `dmarco_dmarc_messages` | `domain`, `result` | Messages in DMARC reports, `pass` or `fail` |
 | `dmarco_dmarc_messages_failed_delivered` | `domain` | Messages that failed DMARC and were delivered all the same |
 | `dmarco_dmarc_messages_quarantined_or_rejected` | `domain` | Messages receivers quarantined or rejected |
