@@ -50,7 +50,7 @@ final class LogoutControllerTest extends TestCase
     {
         $blockedTokenManager = $this->createMock(BlockedTokenManagerInterface::class);
         $dispatcher = $this->createMock(EventDispatcherInterface::class);
-        $jwtTokenManager = $this->createStub(JWTTokenManagerInterface::class);
+        $jwtTokenManager = $this->createMock(JWTTokenManagerInterface::class);
         $tokenExtractor = $this->createStub(TokenExtractorInterface::class);
         $tokenStorage = $this->createStub(TokenStorageInterface::class);
         $token = $this->createStub(TokenInterface::class);
@@ -60,7 +60,12 @@ final class LogoutControllerTest extends TestCase
         ];
         $tokenStorage->method('getToken')->willReturn($token);
         $tokenExtractor->method('extract')->willReturn('jwt');
-        $jwtTokenManager->method('parse')->with('jwt')->willReturn($payload);
+        $jwtTokenManager
+            ->expects(self::once())
+            ->method('parse')
+            ->with('jwt')
+            ->willReturn($payload)
+        ;
         $blockedTokenManager
             ->expects(self::once())
             ->method('add')

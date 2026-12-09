@@ -15,12 +15,12 @@ final readonly class PaginationMetaApi
     public int $totalCount;
 
     /**
-     * @var string[]
+     * @var list<string>
      */
     public array $filterableFields;
 
     /**
-     * @var string[]
+     * @var list<string>
      */
     public array $sortableFields;
 

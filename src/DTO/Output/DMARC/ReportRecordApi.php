@@ -31,10 +31,10 @@ final class ReportRecordApi
     /** The domain the messages were sent to. */
     public ?string $envelopeTo = null;
 
-    /** @var AuthHumanResultApi[] */
+    /** @var list<AuthHumanResultApi> */
     public array $humanResults = [];
 
-    /** @var PolicyOverrideReasonApi[] */
+    /** @var list<PolicyOverrideReasonApi> */
     public array $overrideReasons = [];
 
     public function __construct(Uuid $id)
