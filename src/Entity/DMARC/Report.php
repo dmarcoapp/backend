@@ -444,18 +444,6 @@ class Report implements EntityInterface, FilterableInterface, SortableInterface
         return $this;
     }
 
-    public function removeRecord(ReportRecord $record): static
-    {
-        if ($this->records->removeElement($record)) {
-            // set the owning side to null (unless already changed)
-            if ($record->getReport() === $this) {
-                $record->setReport(null);
-            }
-        }
-
-        return $this;
-    }
-
     public function getSumCount(): ?int
     {
         return $this->sumCount;

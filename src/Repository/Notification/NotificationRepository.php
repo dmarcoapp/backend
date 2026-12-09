@@ -83,10 +83,4 @@ class NotificationRepository extends ServiceEntityRepository
             ->execute()
         ;
     }
-
-    public function save(Notification $notification): void
-    {
-        $this->getEntityManager()->persist($notification);
-        $this->getEntityManager()->flush();
-    }
 }

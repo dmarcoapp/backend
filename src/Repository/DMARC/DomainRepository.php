@@ -109,10 +109,4 @@ class DomainRepository extends ServiceEntityRepository
 
         return array_column($queryBuilder->getQuery()->getArrayResult(), 'domain');
     }
-
-    public function save(Domain $domain): void
-    {
-        $this->getEntityManager()->persist($domain);
-        $this->getEntityManager()->flush();
-    }
 }

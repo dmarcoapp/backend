@@ -118,11 +118,11 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
     public function testInvokeMovesTheLastReportTimeOfADomainForwardOnly(): void
     {
         $emailRepository = self::getContainer()->get(EmailRepository::class);
-        $domainRepository = self::getContainer()->get(DomainRepository::class);
 
         $domain = new Domain('example.com');
         $domain->setLastReportAt(new \DateTimeImmutable('2023-12-31 08:00:00'));
-        $domainRepository->save($domain);
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
 
         $messageBus = $this->createStub(MessageBusInterface::class);
         $messageBus
@@ -155,7 +155,8 @@ final class ProcessEmailHandlerTest extends ApiIntegrationTestCase
 
         // Stored before reports were lower-cased.
         $domain = new Domain('Example.com');
-        $domainRepository->save($domain);
+        $this->entityManager->persist($domain);
+        $this->entityManager->flush();
 
         $messageBus = $this->createStub(MessageBusInterface::class);
         $messageBus

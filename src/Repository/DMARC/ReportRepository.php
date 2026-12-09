@@ -846,12 +846,6 @@ class ReportRepository extends ServiceEntityRepository
         );
     }
 
-    public function save(Report $report): void
-    {
-        $this->getEntityManager()->persist($report);
-        $this->getEntityManager()->flush();
-    }
-
     public function delete(Report $report): void
     {
         $this->getEntityManager()->remove($report);
