@@ -59,8 +59,8 @@
         "symfony/validator": "7.4.*",
         "symfony/yaml": "7.4.*",
         "symfonycasts/micro-mapper": "^0.2.1",
-        "twig/extra-bundle": "^2.12|^3.31",
-        "twig/twig": "^2.12|^3.31.1"
+        "twig/extra-bundle": "^2.12|^3.32",
+        "twig/twig": "^2.12|^3.32.1"
     },
     "config": {
         "allow-plugins": {
