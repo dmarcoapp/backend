@@ -15,7 +15,7 @@
         "ext-zip": "*",
         "ext-zlib": "*",
         "bacon/bacon-qr-code": "^3.1.1",
-        "directorytree/imapengine": "^1.27.1",
+        "directorytree/imapengine": "^1.29.3",
         "doctrine/dbal": "^3.10.7",
         "doctrine/doctrine-bundle": "^2.19.4",
         "doctrine/doctrine-migrations-bundle": "^3.7.1",
@@ -114,11 +114,11 @@
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95.33",
-        "phpunit/phpunit": "^12.5.48",
+        "phpunit/phpunit": "^12.5.50",
         "psalm/plugin-symfony": "^5.3",
         "symfony/maker-bundle": "^1.68.0",
         "symfony/stopwatch": "7.4.*",
         "symfony/web-profiler-bundle": "7.4.*",
-        "vimeo/psalm": "^6.21.4"
+        "vimeo/psalm": "^6.22.0"
     }
 }
